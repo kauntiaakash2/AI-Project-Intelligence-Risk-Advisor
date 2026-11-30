@@ -40,6 +40,7 @@ class Settings:
     gemini_api_key: str = _env("GEMINI_API_KEY", "")
     gemini_model: str = _env("GEMINI_MODEL", "gemini-3.7-flash")
     agent_k_per_query: int = _env_int("AGENT_K_PER_QUERY", 4)
+    agent_max_context_words: int = _env_int("AGENT_MAX_CONTEXT_WORDS", 2500)
     openai_api_key: str = _env("OPENAI_API_KEY", "")
     openai_model: str = _env("OPENAI_MODEL", "gpt-4o-mini")
 

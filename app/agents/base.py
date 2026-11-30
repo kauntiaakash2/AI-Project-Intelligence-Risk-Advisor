@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import re
 from typing import ClassVar
 
@@ -21,6 +22,8 @@ Rules you must follow:
 3. If something is not stated in the context, leave it out and list it under "not_found". Do not guess.
 4. Do not repeat the same fact twice. Merge duplicates.
 5. Return ONLY one JSON object matching the requested format. No markdown, no commentary."""
+
+logger = logging.getLogger(__name__)
 
 
 def _norm(s: str) -> str:
@@ -54,8 +57,23 @@ class BaseAgent:
         seen: dict[str, dict] = {}
         for q in self.queries:
             for hit in self.kb.retrieve(q, self.k):
-                seen.setdefault(hit["chunk_id"], hit)          # dedupe across queries
-        return sorted(seen.values(), key=lambda h: (h["metadata"]["filename"], h["metadata"]["chunk_index"]))
+                current = seen.get(hit["chunk_id"])
+                if current is None or hit["score"] > current["score"]:
+                    seen[hit["chunk_id"]] = hit
+
+        candidates = sorted(seen.values(), key=lambda hit: hit["score"], reverse=True)
+        word_budget = get_settings().agent_max_context_words
+        kept = []
+        used_words = 0
+        for hit in candidates:
+            chunk_words = len(hit["text"].split())
+            if not kept or used_words + chunk_words <= word_budget:
+                kept.append(hit)
+                used_words += chunk_words
+
+        if len(kept) < len(candidates):
+            logger.warning("Context trimmed: kept %s of %s chunks", len(kept), len(candidates))
+        return sorted(kept, key=lambda hit: (hit["metadata"]["filename"], hit["metadata"]["chunk_index"]))
 
     @staticmethod
     def format_context(hits: list[dict]) -> str:
