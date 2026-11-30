@@ -19,6 +19,7 @@ outputs/
 !.env.example
 
 # Editor and operating-system files
+.vscode/
 .idea/
 .DS_Store
 Thumbs.db

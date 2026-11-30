@@ -3,6 +3,14 @@
 Document ingestion + RAG knowledge base (PDF, DOCX, CSV, TXT -> chunks -> embeddings -> ChromaDB).
 Design details: `docs/ARCHITECTURE.md`.
 
+## Project management documents
+
+The Agile plan, defect tracker, and unit test plan are in [`docs/project_management/`](docs/project_management/):
+
+- [Agile_v0_1_1.xlsx](docs/project_management/Agile_v0_1_1.xlsx)
+- [Defect_Tracker_v0_1_1.xlsx](docs/project_management/Defect_Tracker_v0_1_1.xlsx)
+- [Unit_Test_Plan_v0_1_1.xlsx](docs/project_management/Unit_Test_Plan_v0_1_1.xlsx)
+
 ## Setup
 ```bash
 python -m venv .venv
