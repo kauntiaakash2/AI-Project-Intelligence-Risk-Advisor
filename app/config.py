@@ -32,6 +32,7 @@ class Settings:
     chunk_max_words: int = _env_int("CHUNK_MAX_WORDS", 200)
     chunk_overlap_words: int = _env_int("CHUNK_OVERLAP_WORDS", 30)
     max_upload_mb: int = _env_int("MAX_UPLOAD_MB", 20)
+    admin_token: str = _env("ADMIN_TOKEN", "")
     # Milestone 2 (agents)
     llm_provider: str = _env("LLM_PROVIDER", "groq")
     groq_api_key: str = _env("GROQ_API_KEY", "")
