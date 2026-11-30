@@ -20,6 +20,7 @@ cp .env.example .env               # optional
 ```
 First run downloads the embedding model (~90 MB, needs internet once).
 For a fully offline run, set `EMBEDDING_BACKEND=hash` (lower quality; for testing).
+For development, install `pip install -r requirements-dev.txt`; it includes the runtime and test requirements.
 
 ## Try it
 ```bash
@@ -38,7 +39,8 @@ curl -X POST http://127.0.0.1:8000/projects/demo/query \
 
 ## Tests
 ```bash
-pytest -q          # 19 tests, run offline using the hash embedder
+pip install -r requirements-dev.txt
+pytest -q          # run offline using the hash embedder
 ```
 
 ## Milestone 2 - agents (Groq by default, Gemini optional)
