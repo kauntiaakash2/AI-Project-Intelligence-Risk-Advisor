@@ -39,7 +39,7 @@ def main() -> int:
     a = ap.parse_args()
     try:
         result = run_agents(KnowledgeBase(a.project), get_llm(), which=a.agent)
-    except AgentError as exc:
+    except (AgentError, ValueError) as exc:
         print(f"Error: {exc}")
         return 1
     summarize(result)

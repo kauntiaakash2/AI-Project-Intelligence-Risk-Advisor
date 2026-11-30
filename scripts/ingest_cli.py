@@ -6,7 +6,9 @@
 """
 import argparse
 import sys
+from pathlib import Path
 
+from app.config import SUPPORTED_EXTENSIONS
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
 
@@ -20,8 +22,16 @@ def main() -> int:
     ap.add_argument("-k", type=int, default=3)
     a = ap.parse_args()
 
-    kb = KnowledgeBase(a.project)
+    try:
+        kb = KnowledgeBase(a.project)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+
     for path in a.add:
+        if Path(path).suffix.lower() not in SUPPORTED_EXTENSIONS:
+            print(f"[skip] {path}: unsupported type")
+            continue
         try:
             r = kb.ingest_file(path)
             print(f"[ok]   {r.filename}: {r.chunks_indexed} chunks, {r.word_count} words", *r.warnings)
