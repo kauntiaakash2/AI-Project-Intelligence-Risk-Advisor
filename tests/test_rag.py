@@ -1,8 +1,9 @@
 import pytest
 
 from app.ingestion.loader import load_document
-from app.models import Document, Section
+from app.models import Chunk, Document, Section
 from app.rag.chunker import chunk_document
+from app.rag.embedder import get_embedder
 from app.rag.pipeline import KnowledgeBase
 
 
@@ -60,6 +61,40 @@ def test_reingest_is_idempotent(samples):
     n = kb.store.count()
     kb.ingest_file(samples / "tasks.csv")
     assert kb.store.count() == n
+
+
+def test_changed_file_replaces_older_version(tmp_path):
+    kb = KnowledgeBase("versioned")
+    path = tmp_path / "document.txt"
+    path.write_text("first version", encoding="utf-8")
+    kb.ingest_file(path, original_name="requirements.txt")
+
+    path.write_text("changed version", encoding="utf-8")
+    result = kb.ingest_file(path, original_name="requirements.txt")
+
+    assert len(kb.documents()) == 1
+    assert kb.documents()[0]["doc_id"] == result.doc_id
+    assert kb.store.count() == 1
+    assert "Replaced 1 older version(s) of requirements.txt" in result.warnings
+
+
+def test_retrieve_deduplicates_same_filename_and_collapsed_text(tmp_path):
+    kb = KnowledgeBase("retrieval-dedupe")
+    path = tmp_path / "document.txt"
+    path.write_text("unique needle for retrieval", encoding="utf-8")
+    kb.ingest_file(path, original_name="same.txt")
+    original = kb.retrieve("unique needle", k=5)[0]
+
+    duplicate = Chunk(
+        chunk_id="older_version_0000", doc_id="older_version", filename="same.txt",
+        source_type="txt", index=0, text=original["text"].replace(" ", "  "),
+    )
+    kb.store.add_chunks([duplicate], get_embedder().embed([duplicate.text]))
+
+    results = kb.retrieve("unique needle", k=5)
+    keys = {(hit["metadata"]["filename"], " ".join(hit["text"].split())) for hit in results}
+    assert len(results) == 1
+    assert len(keys) == 1
 
 
 def test_projects_are_isolated(samples):

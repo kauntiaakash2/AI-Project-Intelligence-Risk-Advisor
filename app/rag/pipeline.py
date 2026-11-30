@@ -21,19 +21,41 @@ class KnowledgeBase:
         doc = load_document(path, original_name)
         chunks = chunk_document(doc, s.chunk_max_words, s.chunk_overlap_words)
         embeddings = get_embedder().embed([c.text for c in chunks])
+
+        older_versions = [
+            existing for existing in self.store.list_documents()
+            if existing["filename"] == doc.filename and existing["doc_id"] != doc.doc_id
+        ]
+        for existing in older_versions:
+            self.store.delete_document(existing["doc_id"])
         self.store.delete_document(doc.doc_id)          # replace any older version
         self.store.add_chunks(chunks, embeddings)
+        warnings = list(doc.metadata.get("warnings", []))
+        if older_versions:
+            warnings.append(f"Replaced {len(older_versions)} older version(s) of {doc.filename}")
         return IngestResult(
             doc_id=doc.doc_id, filename=doc.filename, source_type=doc.source_type,
             chunks_indexed=len(chunks), word_count=doc.word_count,
-            warnings=doc.metadata.get("warnings", []),
+            warnings=warnings,
         )
 
     def retrieve(self, query: str, k: int = 5) -> list[dict]:
         if not query.strip():
             return []
         q_vec = get_embedder().embed([query])[0]
-        return self.store.query(q_vec, k)
+        hits = self.store.query(q_vec, k * 3)
+        unique_hits = []
+        seen: set[tuple[str, str]] = set()
+        for hit in hits:
+            text = " ".join(hit["text"].split())
+            key = (hit["metadata"]["filename"], text)
+            if key in seen:
+                continue
+            seen.add(key)
+            unique_hits.append(hit)
+            if len(unique_hits) == k:
+                break
+        return unique_hits
 
     def documents(self) -> list[dict]:
         return self.store.list_documents()
