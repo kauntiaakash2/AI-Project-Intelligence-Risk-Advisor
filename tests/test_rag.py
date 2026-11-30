@@ -1,0 +1,74 @@
+import pytest
+
+from app.ingestion.loader import load_document
+from app.models import Document, Section
+from app.rag.chunker import chunk_document
+from app.rag.pipeline import KnowledgeBase
+
+
+def _doc(text, source_type="txt"):
+    return Document("abc123", "t.txt", source_type, [Section(text)])
+
+
+def test_chunks_respect_max_words():
+    text = "\n\n".join(" ".join(f"w{i}_{j}" for j in range(60)) for i in range(10))
+    chunks = chunk_document(_doc(text), max_words=100, overlap_words=10)
+    assert len(chunks) > 1
+    # a chunk may exceed max by at most the overlap prefix
+    assert all(len(c.text.split()) <= 110 for c in chunks)
+
+
+def test_overlap_carries_tail_words():
+    paras = [" ".join(f"a{i}" for i in range(80)), " ".join(f"b{i}" for i in range(80))]
+    chunks = chunk_document(_doc("\n\n".join(paras)), max_words=100, overlap_words=5)
+    assert len(chunks) == 2
+    assert chunks[1].text.startswith("a75 a76 a77 a78 a79")
+
+
+def test_csv_rows_never_split(samples):
+    doc = load_document(samples / "tasks.csv")
+    chunks = chunk_document(doc, max_words=15, overlap_words=0)
+    joined = "\n".join(c.text for c in chunks)
+    for s in doc.sections:
+        assert s.text in joined
+    assert len(chunks) > 1
+
+
+def test_bad_params_rejected():
+    with pytest.raises(ValueError):
+        chunk_document(_doc("hello"), max_words=10, overlap_words=10)
+
+
+def test_end_to_end_retrieval(samples):
+    kb = KnowledgeBase("demo")
+    for name in ["proposal.pdf", "srs.docx", "meeting_notes.txt", "tasks.csv"]:
+        r = kb.ingest_file(samples / name)
+        assert r.chunks_indexed >= 1
+    assert len(kb.documents()) == 4
+
+    hits = kb.retrieve("SMTP relay approval pending", k=3)
+    assert hits and any("SMTP" in h["text"] for h in hits)
+
+    hits = kb.retrieve("who is assigned to the deployment pipeline", k=3)
+    assert any("deployment" in h["text"].lower() for h in hits)
+    assert {"filename", "source_type", "chunk_index"} <= set(hits[0]["metadata"])
+
+
+def test_reingest_is_idempotent(samples):
+    kb = KnowledgeBase("demo")
+    kb.ingest_file(samples / "tasks.csv")
+    n = kb.store.count()
+    kb.ingest_file(samples / "tasks.csv")
+    assert kb.store.count() == n
+
+
+def test_projects_are_isolated(samples):
+    KnowledgeBase("a").ingest_file(samples / "tasks.csv")
+    assert KnowledgeBase("b").retrieve("Events API") == []
+
+
+def test_delete_document(samples):
+    kb = KnowledgeBase("demo")
+    r = kb.ingest_file(samples / "tasks.csv")
+    kb.remove_document(r.doc_id)
+    assert kb.store.count() == 0

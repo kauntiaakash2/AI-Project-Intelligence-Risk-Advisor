@@ -1,0 +1,86 @@
+# AI Project Intelligence & Risk Advisor - Architecture (Milestone 1)
+
+## 1. Goal of this milestone
+Turn scattered project artifacts (PDF, DOCX, CSV, TXT) into a searchable, per-project
+knowledge base. Everything the agents do in Milestone 2 reads from this layer.
+
+## 2. System overview
+
+```
+ Upload (API / CLI)
+        |
+        v
+ +--------------+   +-----------+   +-----------+   +-------------+
+ |  Ingestion   |-->|  Chunker  |-->| Embedder  |-->| Chroma store|
+ | parsers.py   |   | chunker.py|   |embedder.py|   | (1 collection|
+ | loader.py    |   +-----------+   +-----------+   |  per project)|
+ +--------------+                                    +------+------+
+   -> Document                                              |
+                                          retrieve(query,k) |
+                                                            v
+              Milestone 2+: Scope agent | Risk agent | Blocker agent
+              Milestone 3+: Doc generator | Health score | Chat | Dashboard
+```
+
+## 3. Data models (app/models.py)
+
+| Model | Fields | Notes |
+|---|---|---|
+| Section | text, page, kind (`text`/`table`/`row`) | Smallest logical unit from a parser |
+| Document | doc_id, filename, source_type, sections, metadata | `doc_id` = SHA-1 of file bytes (12 chars) |
+| Chunk | chunk_id, doc_id, filename, source_type, index, text, page_start, page_end | `chunk_id` = `<doc_id>_<index>` |
+| IngestResult | doc_id, filename, source_type, chunks_indexed, word_count, warnings | API/CLI response |
+
+Chunk metadata stored in the vector DB: `doc_id, filename, source_type, chunk_index, page_start, page_end`.
+This is what lets agents and the chat assistant cite their sources.
+
+## 4. Ingestion design
+
+| Type | Library | Handling |
+|---|---|---|
+| PDF | pdfplumber | One section per page (page number kept); pages without text produce a warning; fully scanned PDF is rejected (no OCR yet) |
+| DOCX | python-docx | Body walked in order so tables stay beside their intro text; headings kept as `## Heading`; tables become `a \| b \| c` rows |
+| CSV | pandas | Each row becomes `Column: value \| Column: value`; empty cells dropped; UTF-8 then Latin-1 |
+| TXT/MD | stdlib | UTF-8, UTF-16, Latin-1 fallbacks |
+
+Validation: extension allow-list, 20 MB limit, empty-file check, parse errors surfaced as `IngestionError` (HTTP 422).
+Uploaded files are saved under random names, never the client filename.
+
+## 5. RAG design
+
+| Decision | Choice | Reason |
+|---|---|---|
+| Chunk size | 200 words, 30-word overlap | Fits one idea per chunk; overlap prevents cutting a sentence's context |
+| Chunk boundaries | Paragraph-aware; CSV rows never split | Rows lose meaning if cut |
+| Embedding model | `all-MiniLM-L6-v2` (local, 384-d) | Free, offline after first download, good enough for English project docs |
+| Fallback embedder | Hash embedder (`EMBEDDING_BACKEND=hash`) | Offline tests only |
+| Vector store | ChromaDB persistent, cosine | Zero setup; swap-able behind `VectorStore` |
+| Isolation | One collection per project id | Projects never see each other's data |
+| Re-upload | Same bytes -> same doc_id -> old chunks replaced | Idempotent, no duplicates |
+| Retrieval | Top-k cosine similarity, score = 1 - distance | Simple baseline; reranking can come later |
+
+## 6. API (app/main.py)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/projects/{id}/documents` | Upload and index a file |
+| GET | `/projects/{id}/documents` | List indexed documents |
+| DELETE | `/projects/{id}/documents/{doc_id}` | Remove a document |
+| POST | `/projects/{id}/query` | `{query, k}` -> top-k chunks with metadata and score |
+
+## 7. Agent roles (designed now, built in Milestone 2)
+
+| Agent | Input | Output (Pydantic schema) | Typical retrieval queries |
+|---|---|---|---|
+| Scope & Deliverable | KB | goals, milestones(name,date), deliverables, responsibilities(person,role) | "project goal", "milestone due date", "who is responsible" |
+| Risk & Forecast | KB + scope output | risks(description, category, severity, evidence, source) | "delay", "dependency", "pending approval", "deadline" |
+| Blocker & Action Item | KB (notes, updates) | actions(task, owner, due, status), blockers, pending_decisions | "blocked", "action items", "decision pending", "TBD" |
+
+Shared rules for every agent: use only retrieved context; every item carries an `evidence` quote and `source`;
+return "not found" rather than guess; validate JSON against the schema and retry once.
+
+## 8. Known limitations (deliberate for Milestone 1)
+- No OCR for scanned PDFs.
+- English-only embedding model.
+- Word-count chunking approximates tokens; fine for MiniLM's 256-token window.
+- No auth on the API (add before any shared deployment).
