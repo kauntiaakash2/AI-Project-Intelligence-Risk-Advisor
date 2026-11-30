@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Project Intelligence &amp; Risk Advisor</title>
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="apple-touch-icon" href="assets/logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Top Navigation & Project Context Bar: health check and per-project isolation -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <img src="assets/logo.png" alt="AI Project Intelligence &amp; Risk Advisor logo" class="brand-logo" width="40" height="40">
+        <div>
+          <span class="brand-title">AI Project Intelligence &amp; Risk Advisor</span>
+          <span class="brand-tag">Multi-Agent Workspace</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <form id="projectForm" class="project-switcher" autocomplete="off">
+          <label for="projectIdInput" class="sr-only">Project ID</label>
+          <span class="field-prefix">Project</span>
+          <input id="projectIdInput" type="text" value="demo" placeholder="demo" aria-label="Project ID">
+          <button id="loadProjectBtn" type="submit" class="btn btn-secondary btn-sm">Load</button>
+        </form>
+
+        <button id="keyStatusBtn" type="button" class="health-pill" title="View or change LLM API key and model">
+          <span id="keyDot" class="health-dot" aria-hidden="true"></span>
+          <span id="keyStatusPillText">Key: Checking...</span>
+        </button>
+
+        <button id="checkHealthBtn" type="button" class="health-pill" title="Check API health">
+          <span id="healthDot" class="health-dot" aria-hidden="true"></span>
+          <span id="healthText">Checking API...</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <!-- LLM API Key Status, Storage Location & Model Configuration -->
+    <section id="llmConfigSection" class="section panel llm-panel" aria-labelledby="llmConfigHeading">
+      <div class="llm-summary-row">
+        <div class="llm-summary-items">
+          <div class="llm-summary-block">
+            <span class="llm-label" id="llmConfigHeading">API Key Status</span>
+            <span id="llmKeyBadge" class="status-pill status-idle">Checking...</span>
+          </div>
+          <div class="llm-summary-block">
+            <span class="llm-label">Provider &amp; Model</span>
+            <span id="llmModelSummary" class="llm-value">--</span>
+          </div>
+          <div class="llm-summary-block">
+            <span class="llm-label">Stored In</span>
+            <span id="llmStorageSummary" class="llm-value llm-mono">--</span>
+          </div>
+        </div>
+        <button id="toggleLlmFormBtn" type="button" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="llmConfigForm">
+          Change Key &amp; Model
+        </button>
+      </div>
+
+      <form id="llmConfigForm" class="llm-form" hidden>
+        <div class="llm-form-grid">
+          <div class="llm-field">
+            <label for="llmProviderSelect">LLM Provider</label>
+            <select id="llmProviderSelect">
+              <option value="groq">Groq (GROQ_API_KEY)</option>
+              <option value="gemini">Gemini (GEMINI_API_KEY)</option>
+            </select>
+          </div>
+
+          <div class="llm-field">
+            <label for="llmModelInput">Model (<span id="llmModelEnvLabel">GROQ_MODEL</span>)</label>
+            <input id="llmModelInput" type="text" list="llmModelOptions" placeholder="e.g., openai/gpt-oss-120b" required>
+            <datalist id="llmModelOptions"></datalist>
+          </div>
+
+          <div class="llm-field llm-field-wide">
+            <label for="llmApiKeyInput">API Key (<span id="llmKeyEnvLabel">GROQ_API_KEY</span>)</label>
+            <div class="llm-key-input-row">
+              <input id="llmApiKeyInput" type="password" autocomplete="off" placeholder="Leave blank to keep existing key, or paste a new key">
+              <button id="toggleKeyVisibilityBtn" type="button" class="btn btn-secondary btn-sm">Show</button>
+            </div>
+          </div>
+        </div>
+
+        <p id="llmStorageHint" class="llm-storage-hint"></p>
+
+        <div class="llm-form-actions">
+          <button id="saveLlmConfigBtn" type="submit" class="btn btn-primary btn-sm">Save Key &amp; Model</button>
+          <button id="cancelLlmConfigBtn" type="button" class="btn btn-secondary btn-sm">Close</button>
+          <span id="llmConfigStatus" class="status-inline" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- Hero & Agents Section: displays the project advisor agents and run triggers -->
+    <section class="section" aria-labelledby="agentsHeading">
+      <div class="hero-header">
+        <div class="hero-copy">
+          <p class="eyebrow">Active Project: <strong id="activeProjectLabel">demo</strong></p>
+          <h1 id="agentsHeading" class="hero-title">Meet your AI project agents.</h1>
+          <p class="hero-subtitle">
+            Upload project artifacts to the knowledge base, query indexed chunks, and run grounded
+            Scope, Risk, and Blocker analysis with code-verified document evidence.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button id="runAllAgentsBtn" type="button" class="btn btn-primary btn-lg">
+            Run All Agents
+          </button>
+        </div>
+      </div>
+
+      <div id="agentsStatusBanner" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+      <div class="agents-grid">
+        <!-- Scope & Deliverable Agent Card -->
+        <article id="agentCardScope" class="agent-card">
+          <div class="agent-card-top">
+            <div class="agent-avatar agent-avatar-scope" aria-hidden="true">
+              <svg viewBox="0 0 80 80" width="64" height="64" fill="none">
+                <rect x="8" y="10" width="64" height="60" rx="22" fill="#FFF0EC" stroke="#FF5A36" stroke-width="2.5" stroke-dasharray="4 3"/>
+                <circle cx="40" cy="36" r="16" fill="#FF5A36"/>
+                <circle cx="34" cy="34" r="2.5" fill="#FFFFFF"/>
+                <circle cx="46" cy="34" r="2.5" fill="#FFFFFF"/>
+                <path d="M35 41c2.5 2.5 7.5 2.5 10 0" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M24 62c3-7 9-10 16-10s13 3 16 10" stroke="#FF5A36" stroke-width="3" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <span id="agentStatusScope" class="status-pill status-idle">Idle</span>
+          </div>
+          <h2 class="agent-name">Scope &amp; Deliverable Agent</h2>
+          <p class="agent-desc">
+            Extracts project goals, milestones with due dates, deliverables, out-of-scope items,
+            and team responsibilities.
+          </p>
+          <div class="agent-meta">Outputs: goals, milestones, deliverables, out_of_scope, responsibilities</div>
+          <button id="runScopeBtn" type="button" class="btn btn-secondary agent-run-btn" data-agent="scope">
+            Run Scope Agent
+          </button>
+        </article>
+
+        <!-- Risk & Delivery Forecasting Agent Card -->
+        <article id="agentCardRisks" class="agent-card">
+          <div class="agent-card-top">
+            <div class="agent-avatar agent-avatar-risks" aria-hidden="true">
+              <svg viewBox="0 0 80 80" width="64" height="64" fill="none">
+                <rect x="8" y="10" width="64" height="60" rx="22" fill="#FFF5E8" stroke="#D97706" stroke-width="2.5" stroke-dasharray="4 3"/>
+                <circle cx="40" cy="36" r="16" fill="#D97706"/>
+                <circle cx="34" cy="34" r="2.5" fill="#FFFFFF"/>
+                <circle cx="46" cy="34" r="2.5" fill="#FFFFFF"/>
+                <path d="M35 42h10" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M24 62c3-7 9-10 16-10s13 3 16 10" stroke="#D97706" stroke-width="3" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <span id="agentStatusRisks" class="status-pill status-idle">Idle</span>
+          </div>
+          <h2 class="agent-name">Risk &amp; Forecast Agent</h2>
+          <p class="agent-desc">
+            Identifies schedule, dependency, resource, scope, and technical risks with severity,
+            delivery forecast, and mitigations.
+          </p>
+          <div class="agent-meta">Uses scope milestones when run together via Run All Agents</div>
+          <button id="runRisksBtn" type="button" class="btn btn-secondary agent-run-btn" data-agent="risks">
+            Run Risk Agent
+          </button>
+        </article>
+
+        <!-- Blocker & Action Item Agent Card -->
+        <article id="agentCardBlockers" class="agent-card">
+          <div class="agent-card-top">
+            <div class="agent-avatar agent-avatar-blockers" aria-hidden="true">
+              <svg viewBox="0 0 80 80" width="64" height="64" fill="none">
+                <rect x="8" y="10" width="64" height="60" rx="22" fill="#EEF4FF" stroke="#2563EB" stroke-width="2.5" stroke-dasharray="4 3"/>
+                <circle cx="40" cy="36" r="16" fill="#2563EB"/>
+                <circle cx="34" cy="34" r="2.5" fill="#FFFFFF"/>
+                <circle cx="46" cy="34" r="2.5" fill="#FFFFFF"/>
+                <path d="M34 40c2 2 10 2 12 0" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M24 62c3-7 9-10 16-10s13 3 16 10" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <span id="agentStatusBlockers" class="status-pill status-idle">Idle</span>
+          </div>
+          <h2 class="agent-name">Blocker &amp; Action Item Agent</h2>
+          <p class="agent-desc">
+            Extracts action items with owners and due dates, active blockers, and pending decisions
+            from notes and updates.
+          </p>
+          <div class="agent-meta">Outputs: action_items, blockers, pending_decisions</div>
+          <button id="runBlockersBtn" type="button" class="btn btn-secondary agent-run-btn" data-agent="blockers">
+            Run Blocker Agent
+          </button>
+        </article>
+      </div>
+    </section>
+
+    <!-- Document Ingestion & Knowledge Base Workspace -->
+    <section class="section workspace-grid" aria-label="Document Upload and Knowledge Base">
+      <!-- Document Upload Area -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Document Upload</h2>
+            <p class="panel-subtitle">Supported formats: PDF, DOCX, CSV, TXT, MD (max 20 MB)</p>
+          </div>
+        </div>
+
+        <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Upload project documents">
+          <input id="fileInput" type="file" accept=".pdf,.docx,.csv,.txt,.md" multiple hidden>
+          <div class="dropzone-icon" aria-hidden="true">+</div>
+          <p class="dropzone-title">Drag and drop project files here</p>
+          <p class="dropzone-hint">Re-uploading identical file bytes replaces existing chunks cleanly.</p>
+          <button id="browseFilesBtn" type="button" class="btn btn-primary btn-sm">Choose Files</button>
+        </div>
+
+        <ul id="uploadStatusList" class="upload-log" aria-live="polite"></ul>
+      </div>
+
+      <!-- Indexed Documents List & Deletion -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">
+              Indexed Documents <span id="docCountBadge" class="count-badge">0</span>
+            </h2>
+            <p class="panel-subtitle">ChromaDB collection isolated to current project</p>
+          </div>
+          <button id="refreshDocsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+
+        <div id="documentsContainer" class="documents-list"></div>
+      </div>
+    </section>
+
+    <!-- Knowledge Base Semantic Query Section (RAG Retrieval) -->
+    <section class="section panel" aria-labelledby="queryHeading">
+      <div class="panel-header">
+        <div>
+          <h2 id="queryHeading" class="panel-title">Knowledge Base Query</h2>
+          <p class="panel-subtitle">Retrieve top-k matching chunks by cosine similarity</p>
+        </div>
+      </div>
+
+      <form id="queryForm" class="query-form">
+        <label for="queryInput" class="sr-only">Search query</label>
+        <input id="queryInput" type="text" placeholder="e.g., Which tasks have no owner? or project deadlines" required>
+
+        <div class="query-k-group">
+          <label for="queryKInput">Top k</label>
+          <input id="queryKInput" type="number" min="1" max="20" value="5">
+        </div>
+
+        <button id="queryBtn" type="submit" class="btn btn-primary">Search Chunks</button>
+      </form>
+
+      <div id="queryStatus" class="status-inline" aria-live="polite"></div>
+      <div id="queryResultsContainer" class="query-results"></div>
+    </section>
+
+    <!-- Agent Analysis Results Section (Structured Schemas + Evidence Verification) -->
+    <section class="section panel" aria-labelledby="resultsHeading">
+      <div class="panel-header results-header">
+        <div>
+          <h2 id="resultsHeading" class="panel-title">Agent Analysis Results</h2>
+          <p class="panel-subtitle">
+            Every extracted item includes an evidence quote, source filename, and code verification status.
+          </p>
+        </div>
+
+        <div id="analysisTabs" class="tabs" role="tablist" aria-label="Agent result views">
+          <button id="tabScope" type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="scope">
+            Scope
+          </button>
+          <button id="tabRisks" type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="risks">
+            Risks
+          </button>
+          <button id="tabBlockers" type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="blockers">
+            Blockers
+          </button>
+        </div>
+      </div>
+
+      <div id="analysisStatus" class="status-inline" aria-live="polite"></div>
+
+      <div id="analysisPanels">
+        <div id="panelScope" class="tab-panel" role="tabpanel" aria-labelledby="tabScope"></div>
+        <div id="panelRisks" class="tab-panel" role="tabpanel" aria-labelledby="tabRisks" hidden></div>
+        <div id="panelBlockers" class="tab-panel" role="tabpanel" aria-labelledby="tabBlockers" hidden></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "_comment": "Hand-written answer key for the 4 sample documents. Each expected item matches an agent output if, for every group, at least one alternative (case-insensitive) appears in that item's text.",
+  "scope.goals": [
+    [["beta", "web app"], ["200"]]
+  ],
+  "scope.milestones": [
+    [["mockup", "schema"]],
+    [["registration api", "event and registration", "apis"]],
+    [["check-in", "reminder"], ["8 december", "12-08", "dec 8"]],
+    [["deployment", "testing"], ["15 december", "12-15", "dec 15"]]
+  ],
+  "scope.out_of_scope": [
+    [["payment"]]
+  ],
+  "scope.responsibilities": [
+    [["riya"], ["backend"]],
+    [["arjun"], ["frontend"]],
+    [["meera"], ["qa", "documentation"]]
+  ],
+  "risks.risks": [
+    [["smtp"]],
+    [["migration", "events api"], ["delay", "failed", "behind"]],
+    [["deployment"], ["no one", "unassigned", "no owner", "assigned"]],
+    [["email reminder"], ["no owner", "unassigned", "owner"]]
+  ],
+  "blockers.action_items": [
+    [["riya"], ["migration", "api contract"]],
+    [["meera"], ["test case"]],
+    [["arjun"], ["smtp", "it"]]
+  ],
+  "blockers.blockers": [
+    [["registration", "arjun"], ["api contract", "blocked"]],
+    [["deployment"], ["no one", "unassigned", "not been assigned"]]
+  ],
+  "blockers.pending_decisions": [
+    [["postgres", "sqlite"]]
+  ]
+}

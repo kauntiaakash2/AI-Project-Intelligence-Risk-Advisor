@@ -1,6 +1,7 @@
-"""Generate sample PDF, DOCX, TXT, and CSV project documents into sample_docs/.
+"""Generate one sample project document of each supported type into sample_docs/.
 
   python -m scripts.make_samples
+These double as test fixtures now and as ground-truth inputs for Milestone 2 validation.
 """
 from pathlib import Path
 

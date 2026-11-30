@@ -4,12 +4,15 @@ from __future__ import annotations
 import shutil
 import uuid
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Optional
 
 from fastapi import FastAPI, File, HTTPException, Path as APIPath, UploadFile
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.config import SUPPORTED_EXTENSIONS, get_settings
+from app.config import SUPPORTED_EXTENSIONS, get_llm_status, get_settings, update_llm_config
+from app.agents.llm import AgentError, LLMConfigError, get_llm
+from app.agents.runner import run_agents
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
 
@@ -22,9 +25,30 @@ class QueryRequest(BaseModel):
     k: int = Field(default=5, ge=1, le=20)
 
 
+class LLMSettingsUpdate(BaseModel):
+    provider: Optional[str] = None
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/settings/llm")
+def llm_settings():
+    """Return active LLM provider/model, masked API key status, and .env storage path."""
+    return get_llm_status()
+
+
+@app.put("/settings/llm")
+def update_llm_settings(body: LLMSettingsUpdate):
+    """Update LLM provider, API key, and/or model in .env and active environment."""
+    try:
+        return update_llm_config(provider=body.provider, api_key=body.api_key, model=body.model)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @app.post("/projects/{project_id}/documents")
@@ -61,3 +85,20 @@ def delete_document(project_id: ProjectId, doc_id: str):
 @app.post("/projects/{project_id}/query")
 def query(project_id: ProjectId, body: QueryRequest):
     return {"query": body.query, "results": KnowledgeBase(project_id).retrieve(body.query, body.k)}
+
+
+@app.post("/projects/{project_id}/analyze")
+def analyze(project_id: ProjectId, agent: str = "all"):
+    """Run the Milestone 2 agents. agent = all | scope | risks | blockers"""
+    try:
+        llm = get_llm()
+        return run_agents(KnowledgeBase(project_id), llm, which=agent)
+    except LLMConfigError as exc:
+        raise HTTPException(503, str(exc))
+    except AgentError as exc:
+        raise HTTPException(400 if "Unknown agent" in str(exc) else 502, str(exc))
+
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+if STATIC_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="ui")

@@ -84,3 +84,10 @@ return "not found" rather than guess; validate JSON against the schema and retry
 - English-only embedding model.
 - Word-count chunking approximates tokens; fine for MiniLM's 256-token window.
 - No auth on the API (add before any shared deployment).
+
+## 9. Milestone 2 implementation notes
+- `app/agents/llm.py`: `LLMClient` interface with Groq (default, JSON mode, temperature 0) and Gemini implementations, both retrying on rate limits; pick with `LLM_PROVIDER`. Agents depend on the interface, so tests use a scripted fake.
+- `app/agents/base.py`: retrieve with several targeted queries, de-duplicate chunks, label each block with its filename and chunk, ask for JSON, validate with Pydantic, retry once on invalid output.
+- Evidence check is deterministic code, not another LLM call: an item is `verified` only if its quote appears (ignoring case and spacing) in the retrieved context. The model's own `verified` value is ignored.
+- Risk agent receives today's date (to judge overdue work) and the scope agent's milestones and responsibilities.
+- `scripts/validate_agents.py` scores output against `sample_docs/ground_truth.json` (recall, extra items, unverified evidence).
