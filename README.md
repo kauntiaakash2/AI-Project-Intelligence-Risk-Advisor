@@ -60,3 +60,5 @@ python -m scripts.validate_agents outputs/demo.json sample_docs/ground_truth.jso
 ```
 Every item has `evidence` (a quote), `source` (file) and `verified` (set by code: true only if the quote
 really appears in the retrieved text). Treat `verified: false` items as unconfirmed.
+
+Validation results: [docs/validation_results.md](docs/validation_results.md).
