@@ -1,7 +1,6 @@
 """FastAPI service. Run: uvicorn app.main:app --reload   (docs at /docs)"""
 from __future__ import annotations
 
-import shutil
 import secrets
 import uuid
 from pathlib import Path
@@ -76,8 +75,21 @@ async def upload_document(project_id: ProjectId, file: UploadFile = File(...)):
     upload_dir = Path(get_settings().upload_dir) / project_id
     upload_dir.mkdir(parents=True, exist_ok=True)
     saved = upload_dir / f"{uuid.uuid4().hex}{ext}"       # never trust client filenames on disk
+    max_upload_mb = get_settings().max_upload_mb
+    max_upload_bytes = max_upload_mb * 1024 * 1024
+    total_bytes = 0
+    too_large = False
     with saved.open("wb") as f:
-        shutil.copyfileobj(file.file, f)
+        while chunk := file.file.read(1024 * 1024):
+            total_bytes += len(chunk)
+            if total_bytes > max_upload_bytes:
+                too_large = True
+                break
+            f.write(chunk)
+
+    if too_large:
+        saved.unlink(missing_ok=True)
+        raise HTTPException(413, f"File exceeds {max_upload_mb} MB upload limit.")
 
     try:
         result = KnowledgeBase(project_id).ingest_file(saved, original_name=file.filename)

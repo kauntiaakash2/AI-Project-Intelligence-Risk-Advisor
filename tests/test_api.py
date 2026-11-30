@@ -30,6 +30,23 @@ def test_corrupt_pdf_422():
     assert r.status_code == 422
 
 
+def test_upload_limit_removes_partial_file(monkeypatch, tmp_path):
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setenv("UPLOAD_DIR", str(upload_dir))
+    monkeypatch.setenv("MAX_UPLOAD_MB", "1")
+    content = b"x" * (1024 * 1024 + 1)
+
+    response = client.post(
+        "/projects/upload-limit/documents",
+        files={"file": ("large.txt", content, "text/plain")},
+    )
+
+    assert response.status_code == 413
+    assert "1 MB upload limit" in response.json()["detail"]
+    project_uploads = upload_dir / "upload-limit"
+    assert not project_uploads.exists() or list(project_uploads.iterdir()) == []
+
+
 def test_llm_settings_get_and_put(monkeypatch, tmp_path):
     from app import config
 
