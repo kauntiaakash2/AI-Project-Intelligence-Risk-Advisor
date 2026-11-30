@@ -1,5 +1,7 @@
 # AI Project Intelligence & Risk Advisor - Milestone 1
 
+[![CI](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml/badge.svg)](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml)
+
 Document ingestion + RAG knowledge base (PDF, DOCX, CSV, TXT -> chunks -> embeddings -> ChromaDB).
 Design details: `docs/ARCHITECTURE.md`.
 
