@@ -166,7 +166,3 @@ The Agile plan, defect tracker and unit test plan are in [`docs/project_manageme
 - [Agile_v0_1_1.xlsx](docs/project_management/Agile_v0_1_1.xlsx)
 - [Defect_Tracker_v0_1_1.xlsx](docs/project_management/Defect_Tracker_v0_1_1.xlsx)
 - [Unit_Test_Plan_v0_1_1.xlsx](docs/project_management/Unit_Test_Plan_v0_1_1.xlsx)
-
-## Roadmap
-
-Planned beyond Milestone 2: a document generator, a project health score, a chat assistant and a dashboard.
