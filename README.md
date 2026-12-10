@@ -4,7 +4,7 @@
 
 Upload your project documents (proposals, specs, meeting notes, task lists) and get a searchable knowledge base plus three analysis agents that extract the project's scope, delivery risks, blockers and action items. Milestone 3 adds document drafts, a project health score and conversational Q&A. The code checks returned evidence quotes against retrieved documents.
 
-Built in two milestones:
+Built across three milestones:
 
 | Milestone | What it delivers |
 |---|---|
@@ -30,7 +30,7 @@ Each agent runs several targeted searches, sends the retrieved text to an LLM (G
 
 ## Quick start
 
-Requires Python 3.10 or newer (tested on 3.10 and 3.13).
+Requires Python 3.10 or newer (CI tests run on 3.10 and 3.12).
 
 ```bash
 git clone https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor.git
@@ -59,7 +59,7 @@ You can also set the provider, key and model from the web UI instead of editing 
 uvicorn app.main:app --reload
 ```
 
-- Web UI: http://127.0.0.1:8000/ (upload files, search, run the agents, set the LLM key)
+- Web UI: http://127.0.0.1:8000/ (upload files, search, run agents, generate drafts, score health and ask questions)
 - API docs: http://127.0.0.1:8000/docs
 
 ### Try it from the command line
@@ -83,6 +83,7 @@ Project IDs may only contain letters, digits, `_` and `-` (1 to 50 characters).
 | Scope and Deliverable | goals, milestones with dates, deliverables, out-of-scope items, responsibilities |
 | Risk and Delivery Forecasting | risks with category, severity, likely delivery impact and a suggested mitigation |
 | Blocker and Action Item | action items (owner, due date, status), blockers, pending decisions |
+| Documentation Generation | draft user stories, risk register and action items |
 
 Every item includes:
 
@@ -92,7 +93,7 @@ Every item includes:
 
 Treat items with `verified: false` as unconfirmed and check them by hand. A `verified: true` item proves the quote exists, not that the model interpreted it correctly.
 
-## Validation results
+## Milestone 2 validation results
 
 Tested on the four bundled sample documents (PDF, DOCX, TXT, CSV) against a hand-written answer key of 19 expected items. In three runs with Groq, 18 of 19 expected items (95%) were found each time, a different item was missed each time, and no returned item had an unverified quote. This is a small test set written by the project author, so it shows the pipeline works, not general accuracy. LLM output varies slightly between runs.
 
@@ -139,7 +140,7 @@ app/
   models.py          Document, Chunk and result models
   ingestion/         File parsers (PDF, DOCX, CSV, TXT) and the loader
   rag/               Chunker, embedder, ChromaDB store, KnowledgeBase
-  agents/            Shared agent loop, three agents, LLM clients, schemas
+  agents/            Analysis and documentation agents, Q&A, health scorer, LLM clients
   static/            Web UI
 scripts/             CLI tools: ingest, run agents, validate, make samples
 sample_docs/         Four sample documents and the validation answer key
@@ -160,9 +161,19 @@ The tests run offline with the hash embedder and a scripted fake LLM, so no API 
 
 Use the web UI to generate project-document drafts, calculate a project health score, or ask follow-up questions about uploaded files. The Q&A API accepts `{"question": "Are we on track?", "history": []}`. Each answer includes source quotes checked against retrieved chunks; when no quote can be verified, it returns no asserted answer.
 
+After ingesting documents into `demo`, the three Milestone 3 API operations can also be called directly:
+
+```bash
+curl -X POST http://127.0.0.1:8000/projects/demo/documentation
+curl -X POST http://127.0.0.1:8000/projects/demo/health-score
+curl -X POST http://127.0.0.1:8000/projects/demo/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question":"What are our biggest risks?","history":[]}'
+```
+
 The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. It counts only findings whose evidence quote was verified. An empty project or one with no verified scope evidence has no score. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
 
-Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, TXT and CSV files. Live model accuracy for Milestone 3 has not yet been measured.
+Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, TXT and CSV files. The 19-item answer key above measures Milestone 2 only; live model accuracy for Milestone 3 has not yet been measured.
 
 ## Privacy and security notes
 
