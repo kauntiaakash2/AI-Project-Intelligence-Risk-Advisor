@@ -25,7 +25,10 @@ class SentenceTransformerEmbedder:
         get_dimension = getattr(self.model, "get_embedding_dimension", None)
         if get_dimension is None:
             get_dimension = self.model.get_sentence_embedding_dimension
-        self.dim = get_dimension()
+        dimension = get_dimension()
+        if dimension is None:
+            raise ValueError(f"Embedding model '{model_name}' did not report a dimension.")
+        self.dim = dimension
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         vecs = self.model.encode(texts, normalize_embeddings=True, show_progress_bar=False)
