@@ -3,7 +3,7 @@ from pathlib import Path
 
 from scripts.validate_agents import validate
 
-TRUTH = json.loads((Path(__file__).parent.parent / "docs" / "ground_truth.json").read_text())
+TRUTH = json.loads((Path(__file__).parent.parent / "sample_docs" / "ground_truth.json").read_text())
 
 
 def test_validator_scores_recall_and_flags_unverified():

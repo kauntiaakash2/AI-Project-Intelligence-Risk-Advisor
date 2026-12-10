@@ -101,7 +101,7 @@ return "not found" rather than guess; validate JSON against the schema and retry
 - `app/agents/base.py`: retrieve with several targeted queries, de-duplicate chunks, label each block with its filename and chunk, ask for JSON, validate with Pydantic, retry once on invalid output.
 - Evidence check is deterministic code, not another LLM call: an item is `verified` only if its quote appears (ignoring case and spacing) in the retrieved context. The model's own `verified` value is ignored.
 - Risk agent receives today's date (to judge overdue work) and the scope agent's milestones and responsibilities.
-- `scripts/validate_agents.py` scores output against `docs/ground_truth.json` (recall, extra items, unverified evidence). The four sample input documents are generated locally by `scripts/make_samples.py` into the ignored `sample_docs/` directory.
+- `scripts/validate_agents.py` scores output against `sample_docs/ground_truth.json` (recall, extra items, unverified evidence).
 
 ## 10. Milestone 3 implementation notes
 - `DocumentationAgent` uses the shared retrieval and JSON validation loop. Drafts contain user stories, risk-register entries, and action items. A quote is verified only against the named source file. Unsupported details are left empty or recorded in `not_found`.
