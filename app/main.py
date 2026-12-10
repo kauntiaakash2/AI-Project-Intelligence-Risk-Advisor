@@ -4,7 +4,7 @@ from __future__ import annotations
 import secrets
 import uuid
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Path as APIPath, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
@@ -12,7 +12,11 @@ from pydantic import BaseModel, Field
 
 from app.config import SUPPORTED_EXTENSIONS, get_llm_status, get_settings, update_llm_config
 from app.agents.llm import AgentError, LLMConfigError, get_llm
+from app.agents.assistant import answer_question
+from app.agents.documentation_agent import DocumentationAgent
+from app.agents.health import score_project_health
 from app.agents.runner import run_agents
+from app.agents.schemas import DocumentationResult
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
 
@@ -23,6 +27,16 @@ ProjectId = Annotated[str, APIPath(pattern=r"^[A-Za-z0-9_-]{1,50}$")]
 class QueryRequest(BaseModel):
     query: str = Field(min_length=1)
     k: int = Field(default=5, ge=1, le=20)
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=6)
 
 
 class LLMSettingsUpdate(BaseModel):
@@ -125,6 +139,47 @@ def analyze(project_id: ProjectId, agent: str = "all"):
         raise HTTPException(503, str(exc))
     except AgentError as exc:
         raise HTTPException(400 if "Unknown agent" in str(exc) else 502, str(exc))
+
+
+@app.post("/projects/{project_id}/documentation")
+def generate_documentation(project_id: ProjectId):
+    kb = KnowledgeBase(project_id)
+    if not kb.documents():
+        return DocumentationResult(not_found=["No documents have been indexed for this project."])
+    try:
+        return DocumentationAgent(kb, get_llm()).run()
+    except LLMConfigError as exc:
+        raise HTTPException(503, str(exc))
+    except AgentError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/projects/{project_id}/health-score")
+def project_health_score(project_id: ProjectId):
+    kb = KnowledgeBase(project_id)
+    if not kb.documents():
+        return score_project_health({})
+    try:
+        return score_project_health(run_agents(kb, get_llm()))
+    except LLMConfigError as exc:
+        raise HTTPException(503, str(exc))
+    except AgentError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/projects/{project_id}/ask")
+def ask_project(project_id: ProjectId, body: AskRequest):
+    kb = KnowledgeBase(project_id)
+    if not kb.documents():
+        return {"answer": "I couldn't find relevant uploaded documents for this question.",
+                "citations": [], "grounded": False}
+    try:
+        return answer_question(kb, get_llm(), body.question,
+                               [turn.model_dump() for turn in body.history])
+    except LLMConfigError as exc:
+        raise HTTPException(503, str(exc))
+    except AgentError as exc:
+        raise HTTPException(502, str(exc))
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"

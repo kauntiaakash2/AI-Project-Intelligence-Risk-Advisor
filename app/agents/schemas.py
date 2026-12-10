@@ -93,3 +93,23 @@ class BlockerResult(BaseModel):
     blockers: list[Blocker] = Field(default_factory=list)
     pending_decisions: list[PendingDecision] = Field(default_factory=list)
     not_found: list[str] = Field(default_factory=list)
+
+
+# ----- Milestone 3 generated project documents -----
+class UserStory(EvidenceItem):
+    story: str
+    acceptance_criteria: list[str] = Field(default_factory=list)
+
+
+class RiskRegisterEntry(EvidenceItem):
+    risk: str
+    impact: Optional[str] = None
+    mitigation: Optional[str] = None
+    owner: Optional[str] = None
+
+
+class DocumentationResult(BaseModel):
+    user_stories: list[UserStory] = Field(default_factory=list)
+    risk_register: list[RiskRegisterEntry] = Field(default_factory=list)
+    action_items: list[ActionItem] = Field(default_factory=list)
+    not_found: list[str] = Field(default_factory=list)

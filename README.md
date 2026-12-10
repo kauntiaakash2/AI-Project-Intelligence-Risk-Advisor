@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml/badge.svg)](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml)
 
-Upload your project documents (proposals, specs, meeting notes, task lists) and get a searchable knowledge base plus three AI agents that extract the project's scope, its delivery risks, and its open blockers and action items. Every item the agents return is backed by a quote from your documents, and the code checks that the quote really exists.
+Upload your project documents (proposals, specs, meeting notes, task lists) and get a searchable knowledge base plus three analysis agents that extract the project's scope, delivery risks, blockers and action items. Milestone 3 adds document drafts, a project health score and conversational Q&A. The code checks returned evidence quotes against retrieved documents.
 
 Built in two milestones:
 
@@ -10,6 +10,7 @@ Built in two milestones:
 |---|---|
 | 1 | Document ingestion (PDF, DOCX, CSV, TXT) and a RAG pipeline: chunking, embeddings, ChromaDB search |
 | 2 | Three agents on top of the knowledge base: Scope and Deliverable, Risk and Delivery Forecasting, Blocker and Action Item |
+| 3 | Grounded project-document drafts, an evidence-based health score, and conversational Q&A |
 
 ## How it works
 
@@ -21,7 +22,8 @@ Built in two milestones:
  (parsers)                                        |
                                                   | retrieve(query, k)
                                                   v
-                  Scope agent | Risk agent | Blocker agent  --->  JSON with evidence
+                  Scope | Risk | Blocker | Documentation agents  --->  JSON with evidence
+                  Health scoring and Q&A use the same indexed project documents
 ```
 
 Each agent runs several targeted searches, sends the retrieved text to an LLM (Groq by default, Gemini optional), validates the JSON reply against a schema (one retry on bad output), and then marks every item `verified` or not. Design details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -105,6 +107,9 @@ Full results: [docs/validation_results.md](docs/validation_results.md).
 | DELETE | `/projects/{project_id}/documents/{doc_id}` | Remove a document |
 | POST | `/projects/{project_id}/query` | Search: `{"query": "...", "k": 5}` |
 | POST | `/projects/{project_id}/analyze?agent=all` | Run agents: `all`, `scope`, `risks` or `blockers` |
+| POST | `/projects/{project_id}/documentation` | Draft user stories, a risk register and action items |
+| POST | `/projects/{project_id}/health-score` | Score verified scope, risks and blockers |
+| POST | `/projects/{project_id}/ask` | Ask a question with optional conversation history; receive checked citations |
 | GET / PUT | `/settings/llm` | Read or change the LLM provider, key and model |
 | GET | `/health` | Health check |
 
@@ -150,6 +155,14 @@ pytest -q
 ```
 
 The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+
+## Milestone 3
+
+Use the web UI to generate project-document drafts, calculate a project health score, or ask follow-up questions about uploaded files. The Q&A API accepts `{"question": "Are we on track?", "history": []}`. Each answer includes source quotes checked against retrieved chunks; when no quote can be verified, it returns no asserted answer.
+
+The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. It counts only findings whose evidence quote was verified. An empty project or one with no verified scope evidence has no score. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
+
+Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, TXT and CSV files. Live model accuracy for Milestone 3 has not yet been measured.
 
 ## Privacy and security notes
 

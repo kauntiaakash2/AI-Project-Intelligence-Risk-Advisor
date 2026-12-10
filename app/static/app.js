@@ -12,6 +12,7 @@ const state = {
   projectId: "demo",
   activeTab: "scope",
   llm: null,
+  chatHistory: [],
   analysis: {
     scope: null,
     risks: null,
@@ -65,6 +66,17 @@ const el = {
   queryBtn: document.getElementById("queryBtn"),
   queryStatus: document.getElementById("queryStatus"),
   queryResultsContainer: document.getElementById("queryResultsContainer"),
+  generateDocsBtn: document.getElementById("generateDocsBtn"),
+  generatedDocsStatus: document.getElementById("generatedDocsStatus"),
+  generatedDocsResults: document.getElementById("generatedDocsResults"),
+  scoreHealthBtn: document.getElementById("scoreHealthBtn"),
+  scoreHealthStatus: document.getElementById("scoreHealthStatus"),
+  scoreHealthResults: document.getElementById("scoreHealthResults"),
+  assistantForm: document.getElementById("assistantForm"),
+  assistantQuestion: document.getElementById("assistantQuestion"),
+  assistantAskBtn: document.getElementById("assistantAskBtn"),
+  assistantStatus: document.getElementById("assistantStatus"),
+  assistantResults: document.getElementById("assistantResults"),
   analysisTabs: document.getElementById("analysisTabs"),
   analysisStatus: document.getElementById("analysisStatus"),
   panels: {
@@ -223,10 +235,17 @@ function switchProject(nextProjectId) {
   el.projectIdInput.value = cleaned;
   el.activeProjectLabel.textContent = cleaned;
   state.analysis = { scope: null, risks: null, blockers: null };
+  state.chatHistory = [];
   el.uploadStatusList.innerHTML = "";
   el.queryResultsContainer.innerHTML = "";
   el.queryStatus.textContent = "";
   el.analysisStatus.textContent = "";
+  el.generatedDocsResults.innerHTML = "";
+  el.generatedDocsStatus.textContent = "";
+  el.scoreHealthResults.innerHTML = "";
+  el.scoreHealthStatus.textContent = "";
+  el.assistantResults.innerHTML = "";
+  el.assistantStatus.textContent = "";
   setBanner("");
   ["scope", "risks", "blockers"].forEach((name) => setAgentStatus(name, "idle", "Idle"));
   renderAllAnalysisPanels();
@@ -612,6 +631,93 @@ function renderAllAnalysisPanels() {
   renderBlockersPanel(state.analysis.blockers);
 }
 
+async function generateProjectDocuments() {
+  el.generateDocsBtn.disabled = true;
+  el.generatedDocsStatus.textContent = "Generating grounded drafts...";
+  el.generatedDocsResults.innerHTML = "";
+  try {
+    const data = await apiFetch(projectUrl("/documentation"), { method: "POST" });
+    appendResultGroup(el.generatedDocsResults, "User Stories", data.user_stories || [], (item) =>
+      createEvidenceItemCard(item.story, (item.acceptance_criteria || []).map((criterion) => `Acceptance: ${criterion}`), item)
+    );
+    appendResultGroup(el.generatedDocsResults, "Risk Register", data.risk_register || [], (item) =>
+      createEvidenceItemCard(item.risk, [`Impact: ${item.impact || "Not stated"}`,
+        `Mitigation: ${item.mitigation || "Not stated"}`,
+        `Owner: ${item.owner || "Unassigned"}`], item)
+    );
+    appendResultGroup(el.generatedDocsResults, "Action Items", data.action_items || [], (item) =>
+      createEvidenceItemCard(item.task, [`Owner: ${item.owner || "Unassigned"}`,
+        `Due: ${item.due_date || "Not stated"}`], item)
+    );
+    appendNotFoundGroup(el.generatedDocsResults, data.not_found);
+    el.generatedDocsStatus.textContent = "Drafts ready. Review unconfirmed entries before use.";
+  } catch (err) {
+    el.generatedDocsStatus.textContent = `Generation failed: ${err.message}`;
+    el.generatedDocsStatus.className = "status-inline is-error";
+  } finally {
+    el.generateDocsBtn.disabled = false;
+  }
+}
+
+async function calculateProjectHealth() {
+  el.scoreHealthBtn.disabled = true;
+  el.scoreHealthStatus.textContent = "Calculating from project documents...";
+  el.scoreHealthResults.innerHTML = "";
+  try {
+    const data = await apiFetch(projectUrl("/health-score"), { method: "POST" });
+    if (data.score === null) {
+      el.scoreHealthResults.appendChild(createNode("div", "empty-state", data.method));
+    } else {
+      el.scoreHealthResults.appendChild(createNode("h3", "result-group-title", `Overall: ${data.score}/100`));
+      Object.entries(data.dimensions).forEach(([name, dimension]) => {
+        el.scoreHealthResults.appendChild(createNode("p", "item-details",
+          `${name.replaceAll("_", " ")}: ${dimension.score}/100`));
+      });
+      el.scoreHealthResults.appendChild(createNode("p", "item-details", data.method));
+    }
+    el.scoreHealthStatus.textContent = "";
+  } catch (err) {
+    el.scoreHealthStatus.textContent = `Scoring failed: ${err.message}`;
+    el.scoreHealthStatus.className = "status-inline is-error";
+  } finally {
+    el.scoreHealthBtn.disabled = false;
+  }
+}
+
+async function askProject(event) {
+  event.preventDefault();
+  const question = el.assistantQuestion.value.trim();
+  if (!question) return;
+  el.assistantAskBtn.disabled = true;
+  el.assistantStatus.textContent = "Searching documents and checking the answer...";
+  try {
+    const data = await apiFetch(projectUrl("/ask"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, history: state.chatHistory.slice(-6) }),
+    });
+    const card = createNode("article", "item-card");
+    card.appendChild(createNode("h3", "item-title", question));
+    card.appendChild(createNode("p", "item-details", data.answer));
+    (data.citations || []).forEach((citation) => {
+      const quote = createNode("div", "evidence-box");
+      quote.appendChild(createNode("span", "", `"${citation.evidence}"`));
+      quote.appendChild(createNode("span", "evidence-source", `Source: ${citation.source}`));
+      card.appendChild(quote);
+    });
+    el.assistantResults.prepend(card);
+    state.chatHistory.push({ role: "user", content: question }, { role: "assistant", content: data.answer });
+    state.chatHistory = state.chatHistory.slice(-6);
+    el.assistantQuestion.value = "";
+    el.assistantStatus.textContent = data.grounded ? "Answer grounded in cited documents." : "No verified answer found.";
+  } catch (err) {
+    el.assistantStatus.textContent = `Question failed: ${err.message}`;
+    el.assistantStatus.className = "status-inline is-error";
+  } finally {
+    el.assistantAskBtn.disabled = false;
+  }
+}
+
 // Section 7: Event Wiring and Initial Page Hydration
 function bindEvents() {
   el.checkHealthBtn.addEventListener("click", checkHealth);
@@ -673,6 +779,9 @@ function bindEvents() {
 
   el.refreshDocsBtn.addEventListener("click", loadDocuments);
   el.queryForm.addEventListener("submit", handleQuerySubmit);
+  el.generateDocsBtn.addEventListener("click", generateProjectDocuments);
+  el.scoreHealthBtn.addEventListener("click", calculateProjectHealth);
+  el.assistantForm.addEventListener("submit", askProject);
 
   el.analysisTabs.addEventListener("click", (event) => {
     const btn = event.target.closest(".tab-btn");
