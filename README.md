@@ -1,5 +1,7 @@
 # AI Project Intelligence & Risk Advisor
 
+[![CI](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml/badge.svg)](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml)
+
 Upload your project documents (proposals, specs, meeting notes, task lists) and get a searchable knowledge base plus three AI agents that extract the project's scope, its delivery risks, and its open blockers and action items. Every item the agents return is backed by a quote from your documents, and the code checks that the quote really exists.
 
 Built in two milestones:
@@ -92,6 +94,8 @@ Treat items with `verified: false` as unconfirmed and check them by hand. A `ver
 
 Tested on the four bundled sample documents (PDF, DOCX, TXT, CSV) against a hand-written answer key of 19 expected items. In three runs with Groq, 18 of 19 expected items (95%) were found each time, a different item was missed each time, and no returned item had an unverified quote. This is a small test set written by the project author, so it shows the pipeline works, not general accuracy. LLM output varies slightly between runs.
 
+Full results: [docs/validation_results.md](docs/validation_results.md).
+
 ## API
 
 | Method | Path | Purpose |
@@ -141,6 +145,7 @@ docs/                Architecture and project-management files
 ## Tests
 
 ```bash
+pip install -r requirements-dev.txt
 pytest -q
 ```
 
@@ -149,14 +154,14 @@ The tests run offline with the hash embedder and a scripted fake LLM, so no API 
 ## Privacy and security notes
 
 - Document text is sent to the LLM provider you choose (Groq or Google) when you run the agents. Do not use confidential documents unless that is acceptable.
-- The app is built for local use and has no login. The `/settings/llm` endpoints can read a masked key and write the key to `.env`. Run it on `127.0.0.1` and do not expose it to the internet without adding authentication.
+- The app is built for local use and has no login. Without `ADMIN_TOKEN`, the `/settings/llm` endpoints only accept loopback clients. When `ADMIN_TOKEN` is set, send it in the `X-Admin-Token` header to use these endpoints.
 - Never commit your `.env` file. It is already listed in `.gitignore`.
 
 ## Known limitations
 
 - Scanned PDFs are not supported (no OCR); they are rejected with a clear message.
 - The embedding model is English-focused.
-- A re-saved file with the same name but different contents is stored as a new document, which can cause near-duplicate search results; delete the old version first.
+- Uploading a changed file with the same name replaces its older version in that project. Search results also remove exact duplicate text from the same filename.
 - Agent output varies slightly between runs, and results should be reviewed by a person.
 
 ## Project documents
