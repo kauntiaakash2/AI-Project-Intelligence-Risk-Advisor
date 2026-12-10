@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -190,3 +191,132 @@ def test_groq_client_gives_up_on_non_transient_error(monkeypatch):
     fake.create = lambda **kw: (_ for _ in ()).throw(RuntimeError("invalid api key"))
     with pytest.raises(AgentError):
         llm_mod.GroqClient("k", "m", client=fake).generate("s", "u")
+
+
+def _retrieval_hit(chunk_id, filename, chunk_index, text, score):
+    return {
+        "chunk_id": chunk_id,
+        "text": text,
+        "score": score,
+        "metadata": {"filename": filename, "chunk_index": chunk_index},
+    }
+
+
+def test_agent_context_trimming_uses_best_scores_and_keeps_one(monkeypatch, caplog):
+    class RetrievalKB:
+        def retrieve(self, query, k):
+            return hits[query]
+
+    hits = {
+        "first": [
+            _retrieval_hit("alpha", "z.txt", 0, "alpha words", 0.2),
+            _retrieval_hit("beta", "a.txt", 0, "beta words", 0.8),
+        ],
+        "second": [
+            _retrieval_hit("alpha", "z.txt", 0, "alpha words", 0.95),
+            _retrieval_hit("beta", "a.txt", 0, "beta words", 0.1),
+        ],
+    }
+    agent = ScopeAgent(RetrievalKB(), FakeLLM([]), k_per_query=10)
+    agent.queries = ["first", "second"]
+    monkeypatch.setenv("AGENT_MAX_CONTEXT_WORDS", "2")
+
+    kept = agent.gather_context()
+
+    assert [hit["chunk_id"] for hit in kept] == ["alpha"]
+    assert "Context trimmed: kept 1 of 2 chunks" in caplog.text
+
+    monkeypatch.setenv("AGENT_MAX_CONTEXT_WORDS", "1")
+    assert len(agent.gather_context()) == 1
+
+
+def test_agent_context_with_generous_budget_drops_nothing(monkeypatch, caplog):
+    class RetrievalKB:
+        def retrieve(self, query, k):
+            return hits[query]
+
+    hits = {
+        "first": [
+            _retrieval_hit("alpha", "z.txt", 0, "alpha words", 0.2),
+            _retrieval_hit("beta", "a.txt", 0, "beta words", 0.8),
+        ],
+        "second": [
+            _retrieval_hit("alpha", "z.txt", 0, "alpha words", 0.95),
+            _retrieval_hit("beta", "a.txt", 0, "beta words", 0.1),
+        ],
+    }
+    agent = ScopeAgent(RetrievalKB(), FakeLLM([]), k_per_query=10)
+    agent.queries = ["first", "second"]
+    monkeypatch.setenv("AGENT_MAX_CONTEXT_WORDS", "100")
+
+    kept = agent.gather_context()
+
+    assert [hit["chunk_id"] for hit in kept] == ["beta", "alpha"]
+    assert "Context trimmed" not in caplog.text
+
+
+def test_agent_context_word_budget_defaults_to_2500(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.delenv("AGENT_MAX_CONTEXT_WORDS", raising=False)
+
+    assert get_settings().agent_max_context_words == 2500
+
+
+def test_groq_413_error_is_not_retried(monkeypatch):
+    from app.agents.llm import GroqClient
+
+    fake = _FakeGroq()
+
+    def too_large(**request):
+        fake.requests.append(request)
+        raise RuntimeError("Error code: 413 Request too large; requested 9340 tokens")
+
+    fake.create = too_large
+    monkeypatch.setattr("app.agents.llm.time.sleep", lambda _: pytest.fail("413 must not retry"))
+
+    with pytest.raises(AgentError) as exc_info:
+        GroqClient("k", "test-model", client=fake).generate("s", "u")
+
+    assert len(fake.requests) == 1
+    assert str(exc_info.value) == (
+        "The request is larger than your token-per-minute limit for model test-model. "
+        "Lower AGENT_MAX_CONTEXT_WORDS or AGENT_K_PER_QUERY in .env, or choose a model "
+        "with a higher limit."
+    )
+
+
+def test_groq_retry_after_header_controls_rate_limit_delay(monkeypatch):
+    from app.agents.llm import GroqClient
+
+    fake = _FakeGroq()
+    sleeps = []
+
+    def rate_limited_once(**request):
+        if not fake.requests:
+            fake.requests.append(request)
+            error = RuntimeError("429 rate limit reached")
+            error.response = SimpleNamespace(headers={"retry-after": "7"})
+            raise error
+        return _FakeGroq.create(fake, **request)
+
+    fake.create = rate_limited_once
+    monkeypatch.setattr("app.agents.llm.time.sleep", sleeps.append)
+
+    result = GroqClient("k", "m", client=fake).generate("s", "u")
+
+    assert result == '{"goals": []}'
+    assert len(fake.requests) == 2
+    assert sleeps == [7]
+
+
+def test_groq_rate_limit_without_retry_after_uses_5_then_20(monkeypatch):
+    from app.agents.llm import GroqClient
+
+    fake = _FakeGroq(fail_first=2)
+    sleeps = []
+    monkeypatch.setattr("app.agents.llm.time.sleep", sleeps.append)
+
+    assert GroqClient("k", "m", client=fake).generate("s", "u") == '{"goals": []}'
+    assert len(fake.requests) == 3
+    assert sleeps == [5, 20]

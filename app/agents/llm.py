@@ -25,18 +25,42 @@ class LLMClient(Protocol):
 _TRANSIENT = ("429", "500", "502", "503", "504", "rate", "unavailable", "overloaded", "timeout")
 
 
-def _with_retries(call, provider: str) -> str:
-    """Retry rate-limit / server errors with backoff (0s, 5s, 20s)."""
+def _retry_after_seconds(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+    value = headers.get("retry-after") or headers.get("Retry-After")
+    if value is None:
+        return None
+    try:
+        return min(max(float(value), 0.0), 60.0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _with_retries(call, provider: str, model: str) -> str:
+    """Retry transient errors up to three attempts, respecting Retry-After for rate limits."""
     last: Exception | None = None
-    for delay in (0, 5, 20):
-        if delay:
-            time.sleep(delay)
+    for attempt in range(3):
         try:
             return call()
         except Exception as exc:
             last = exc
-            if not any(t in str(exc).lower() for t in _TRANSIENT):
+            message = str(exc).lower()
+            if "413" in message or "request too large" in message:
+                raise AgentError(
+                    f"The request is larger than your token-per-minute limit for model {model}. "
+                    "Lower AGENT_MAX_CONTEXT_WORDS or AGENT_K_PER_QUERY in .env, or choose a model "
+                    "with a higher limit."
+                ) from exc
+            if attempt == 2 or not any(t in message for t in _TRANSIENT):
                 break
+            is_rate_limit = "429" in message or "rate" in message
+            delay = _retry_after_seconds(exc) if is_rate_limit else None
+            if delay is None:
+                delay = (5, 20)[attempt]
+            time.sleep(delay)
     raise AgentError(f"{provider} request failed: {last}")
 
 
@@ -57,7 +81,7 @@ class GroqClient:
                           {"role": "user", "content": prompt}],
             )
             return resp.choices[0].message.content or ""
-        return _with_retries(call, "Groq")
+        return _with_retries(call, "Groq", self.model)
 
 
 class GeminiClient:
@@ -75,7 +99,7 @@ class GeminiClient:
         def call() -> str:
             resp = self.client.models.generate_content(model=self.model, contents=prompt, config=cfg)
             return resp.text or ""
-        return _with_retries(call, "Gemini")
+        return _with_retries(call, "Gemini", self.model)
 
 
 def get_llm() -> LLMClient:

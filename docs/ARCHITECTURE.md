@@ -1,8 +1,7 @@
-# AI Project Intelligence & Risk Advisor - Architecture (Milestone 1)
+# AI Project Intelligence & Risk Advisor - Architecture (Milestones 1 and 2)
 
-## 1. Goal of this milestone
-Turn scattered project artifacts (PDF, DOCX, CSV, TXT) into a searchable, per-project
-knowledge base. Everything the agents do in Milestone 2 reads from this layer.
+## 1. Goal
+Turn project artifacts into a searchable, per-project knowledge base and use it to support grounded project analysis.
 
 ## 2. System overview
 
@@ -18,7 +17,7 @@ knowledge base. Everything the agents do in Milestone 2 reads from this layer.
    -> Document                                              |
                                           retrieve(query,k) |
                                                             v
-              Milestone 2+: Scope agent | Risk agent | Blocker agent
+              Milestone 2: Scope agent | Risk agent | Blocker agent
               Milestone 3+: Doc generator | Health score | Chat | Dashboard
 ```
 
@@ -32,7 +31,7 @@ knowledge base. Everything the agents do in Milestone 2 reads from this layer.
 | IngestResult | doc_id, filename, source_type, chunks_indexed, word_count, warnings | API/CLI response |
 
 Chunk metadata stored in the vector DB: `doc_id, filename, source_type, chunk_index, page_start, page_end`.
-This is what lets agents and the chat assistant cite their sources.
+This lets agents cite their sources.
 
 ## 4. Ingestion design
 
@@ -40,11 +39,11 @@ This is what lets agents and the chat assistant cite their sources.
 |---|---|---|
 | PDF | pdfplumber | One section per page (page number kept); pages without text produce a warning; fully scanned PDF is rejected (no OCR yet) |
 | DOCX | python-docx | Body walked in order so tables stay beside their intro text; headings kept as `## Heading`; tables become `a \| b \| c` rows |
-| CSV | pandas | Each row becomes `Column: value \| Column: value`; empty cells dropped; UTF-8 then Latin-1 |
+| CSV | pandas | Each row becomes `Column: value \| Column: value`; blank cells remain visible as `(blank)`; UTF-8 then Latin-1 |
 | TXT/MD | stdlib | UTF-8, UTF-16, Latin-1 fallbacks |
 
-Validation: extension allow-list, 20 MB limit, empty-file check, parse errors surfaced as `IngestionError` (HTTP 422).
-Uploaded files are saved under random names, never the client filename.
+Validation: extension allow-list, configurable upload limit (20 MB by default, enforced while streaming), empty-file check, parse errors surfaced as `IngestionError` (HTTP 422).
+Oversized uploads return HTTP 413 and the partial file is removed. Uploaded files are saved under random names, never the client filename.
 
 ## 5. RAG design
 
@@ -59,16 +58,25 @@ Uploaded files are saved under random names, never the client filename.
 | Re-upload | Same bytes -> same doc_id -> old chunks replaced | Idempotent, no duplicates |
 | Retrieval | Top-k cosine similarity, score = 1 - distance | Simple baseline; reranking can come later |
 
+Uploading changed content under an existing filename removes that filename's older indexed versions. Retrieval also removes duplicate hits with the same filename and text after whitespace is collapsed.
+
 ## 6. API (app/main.py)
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/health` | Service health check |
 | POST | `/projects/{id}/documents` | Upload and index a file |
 | GET | `/projects/{id}/documents` | List indexed documents |
 | DELETE | `/projects/{id}/documents/{doc_id}` | Remove a document |
 | POST | `/projects/{id}/query` | `{query, k}` -> top-k chunks with metadata and score |
+| POST | `/projects/{id}/analyze` | Run all agents or one selected agent |
+| GET | `/settings/llm` | Read active LLM settings and masked key status |
+| PUT | `/settings/llm` | Update LLM provider, key, or model |
 
-## 7. Agent roles (designed now, built in Milestone 2)
+Project IDs contain 1–50 letters, digits, underscores, or hyphens. The web UI is served from `app/static/`.
+The LLM settings endpoints require `X-Admin-Token` when `ADMIN_TOKEN` is configured; otherwise they allow loopback clients (`127.0.0.1`, `::1`) and the Starlette test client. Other API routes do not have authentication.
+
+## 7. Agent roles (Milestone 2)
 
 | Agent | Input | Output (Pydantic schema) | Typical retrieval queries |
 |---|---|---|---|
@@ -79,11 +87,11 @@ Uploaded files are saved under random names, never the client filename.
 Shared rules for every agent: use only retrieved context; every item carries an `evidence` quote and `source`;
 return "not found" rather than guess; validate JSON against the schema and retry once.
 
-## 8. Known limitations (deliberate for Milestone 1)
+## 8. Known limitations
 - No OCR for scanned PDFs.
 - English-only embedding model.
 - Word-count chunking approximates tokens; fine for MiniLM's 256-token window.
-- No auth on the API (add before any shared deployment).
+- Project document, query, and analysis routes do not have authentication; protect them before shared deployment.
 
 ## 9. Milestone 2 implementation notes
 - `app/agents/llm.py`: `LLMClient` interface with Groq (default, JSON mode, temperature 0) and Gemini implementations, both retrying on rate limits; pick with `LLM_PROVIDER`. Agents depend on the interface, so tests use a scripted fake.

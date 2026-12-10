@@ -1,12 +1,12 @@
 """FastAPI service. Run: uvicorn app.main:app --reload   (docs at /docs)"""
 from __future__ import annotations
 
-import shutil
+import secrets
 import uuid
 from pathlib import Path
 from typing import Annotated, Optional
 
-from fastapi import FastAPI, File, HTTPException, Path as APIPath, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Path as APIPath, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -31,18 +31,33 @@ class LLMSettingsUpdate(BaseModel):
     model: Optional[str] = None
 
 
+def _require_llm_settings_access(
+    request: Request,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+) -> None:
+    admin_token = get_settings().admin_token
+    if admin_token:
+        if x_admin_token is None or not secrets.compare_digest(x_admin_token, admin_token):
+            raise HTTPException(401, "A valid X-Admin-Token header is required.")
+        return
+
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(403, "LLM settings are available only to loopback clients unless ADMIN_TOKEN is set.")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
 
-@app.get("/settings/llm")
+@app.get("/settings/llm", dependencies=[Depends(_require_llm_settings_access)])
 def llm_settings():
     """Return active LLM provider/model, masked API key status, and .env storage path."""
     return get_llm_status()
 
 
-@app.put("/settings/llm")
+@app.put("/settings/llm", dependencies=[Depends(_require_llm_settings_access)])
 def update_llm_settings(body: LLMSettingsUpdate):
     """Update LLM provider, API key, and/or model in .env and active environment."""
     try:
@@ -60,8 +75,21 @@ async def upload_document(project_id: ProjectId, file: UploadFile = File(...)):
     upload_dir = Path(get_settings().upload_dir) / project_id
     upload_dir.mkdir(parents=True, exist_ok=True)
     saved = upload_dir / f"{uuid.uuid4().hex}{ext}"       # never trust client filenames on disk
+    max_upload_mb = get_settings().max_upload_mb
+    max_upload_bytes = max_upload_mb * 1024 * 1024
+    total_bytes = 0
+    too_large = False
     with saved.open("wb") as f:
-        shutil.copyfileobj(file.file, f)
+        while chunk := file.file.read(1024 * 1024):
+            total_bytes += len(chunk)
+            if total_bytes > max_upload_bytes:
+                too_large = True
+                break
+            f.write(chunk)
+
+    if too_large:
+        saved.unlink(missing_ok=True)
+        raise HTTPException(413, f"File exceeds {max_upload_mb} MB upload limit.")
 
     try:
         result = KnowledgeBase(project_id).ingest_file(saved, original_name=file.filename)

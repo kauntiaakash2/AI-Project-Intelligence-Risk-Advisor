@@ -30,12 +30,30 @@ def test_corrupt_pdf_422():
     assert r.status_code == 422
 
 
+def test_upload_limit_removes_partial_file(monkeypatch, tmp_path):
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setenv("UPLOAD_DIR", str(upload_dir))
+    monkeypatch.setenv("MAX_UPLOAD_MB", "1")
+    content = b"x" * (1024 * 1024 + 1)
+
+    response = client.post(
+        "/projects/upload-limit/documents",
+        files={"file": ("large.txt", content, "text/plain")},
+    )
+
+    assert response.status_code == 413
+    assert "1 MB upload limit" in response.json()["detail"]
+    project_uploads = upload_dir / "upload-limit"
+    assert not project_uploads.exists() or list(project_uploads.iterdir()) == []
+
+
 def test_llm_settings_get_and_put(monkeypatch, tmp_path):
     from app import config
 
     env_path = tmp_path / ".env"
     monkeypatch.setattr(config, "ENV_FILE", env_path)
     monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("ADMIN_TOKEN", "")
     monkeypatch.setenv("GROQ_API_KEY", "gsk_1234567890abcd")
     monkeypatch.setenv("GROQ_MODEL", "llama-3.3-70b-versatile")
     monkeypatch.setenv("GEMINI_API_KEY", "")
@@ -67,3 +85,20 @@ def test_llm_settings_get_and_put(monkeypatch, tmp_path):
 
     bad = client.put("/settings/llm", json={"provider": "invalid_provider"})
     assert bad.status_code == 400
+
+
+def test_llm_settings_require_admin_token_when_configured(monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "admin-secret")
+
+    for method in (client.get, lambda path, **kwargs: client.put(path, json={}, **kwargs)):
+        assert method("/settings/llm").status_code == 401
+        assert method("/settings/llm", headers={"X-Admin-Token": "wrong"}).status_code == 401
+        assert method("/settings/llm", headers={"X-Admin-Token": "admin-secret"}).status_code == 200
+
+
+def test_llm_settings_reject_non_loopback_without_admin_token(monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "")
+    remote_client = TestClient(app, client=("192.0.2.10", 51000))
+
+    assert remote_client.get("/settings/llm").status_code == 403
+    assert remote_client.put("/settings/llm", json={}).status_code == 403
