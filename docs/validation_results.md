@@ -1,6 +1,6 @@
 # Validation Results
 
-Validation ran against `sample_docs/ground_truth.json` (19 expected items) using four sample documents: PDF, DOCX, TXT, and CSV. The LLM provider was Groq.
+Validation used the answer key now stored at `docs/ground_truth.json` (19 expected items) and four sample documents: PDF, DOCX, TXT, and CSV. The LLM provider was Groq.
 
 | Run | Expected items found | Unverified evidence quotes |
 |---|---:|---:|

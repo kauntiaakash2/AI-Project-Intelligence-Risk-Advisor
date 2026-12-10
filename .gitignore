@@ -12,6 +12,7 @@ htmlcov/
 # Local runtime data and generated agent results
 data/
 outputs/
+sample_docs/
 
 # Local credentials (keep the checked-in template)
 .env

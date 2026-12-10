@@ -64,15 +64,18 @@ uvicorn app.main:app --reload
 
 ### Try it from the command line
 
+Install the development requirements to generate the example PDF:
+
 ```bash
+pip install -r requirements-dev.txt
 python -m scripts.make_samples            # regenerates the four sample documents
 python -m scripts.ingest_cli --project demo --add sample_docs/proposal.pdf sample_docs/srs.docx sample_docs/meeting_notes.txt sample_docs/tasks.csv --list
 python -m scripts.ingest_cli --project demo --query "Which tasks have no owner?" -k 3
 python -m scripts.run_agents --project demo --out outputs/demo.json
-python -m scripts.validate_agents outputs/demo.json sample_docs/ground_truth.json
+python -m scripts.validate_agents outputs/demo.json docs/ground_truth.json
 ```
 
-Index the documents by name, as above. `sample_docs/` also holds `ground_truth.json`, which is the answer key for validation and is not a document to ingest.
+`sample_docs/` is generated locally and ignored by Git. Index the four documents by name, as above. The validation answer key is tracked at [`docs/ground_truth.json`](docs/ground_truth.json); it is not a document to ingest.
 
 Project IDs may only contain letters, digits, `_` and `-` (1 to 50 characters).
 
@@ -143,9 +146,9 @@ app/
   agents/            Analysis and documentation agents, Q&A, health scorer, LLM clients
   static/            Web UI
 scripts/             CLI tools: ingest, run agents, validate, make samples
-sample_docs/         Four sample documents and the validation answer key
+sample_docs/         Locally generated sample documents (ignored by Git)
 tests/               Automated tests
-docs/                Architecture and project-management files
+docs/                Architecture, validation answer key and project-management files
 ```
 
 ## Tests
