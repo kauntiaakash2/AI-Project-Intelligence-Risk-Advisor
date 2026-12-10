@@ -1,64 +1,168 @@
-# AI Project Intelligence & Risk Advisor - Milestone 1
+# AI Project Intelligence & Risk Advisor
 
-[![CI](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml/badge.svg)](https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor/actions/workflows/ci.yml)
+Upload your project documents (proposals, specs, meeting notes, task lists) and get a searchable knowledge base plus three AI agents that extract the project's scope, its delivery risks, and its open blockers and action items. Every item the agents return is backed by a quote from your documents, and the code checks that the quote really exists.
 
-Document ingestion + RAG knowledge base (PDF, DOCX, CSV, TXT -> chunks -> embeddings -> ChromaDB).
-Design details: `docs/ARCHITECTURE.md`.
+Built in two milestones:
 
-## Project management documents
+| Milestone | What it delivers |
+|---|---|
+| 1 | Document ingestion (PDF, DOCX, CSV, TXT) and a RAG pipeline: chunking, embeddings, ChromaDB search |
+| 2 | Three agents on top of the knowledge base: Scope and Deliverable, Risk and Delivery Forecasting, Blocker and Action Item |
 
-The Agile plan, defect tracker, and unit test plan are in [`docs/project_management/`](docs/project_management/):
+## How it works
+
+```
+ Upload (web UI / API / CLI)
+        |
+        v
+ Ingestion ---> Chunker ---> Embedder ---> ChromaDB (one collection per project)
+ (parsers)                                        |
+                                                  | retrieve(query, k)
+                                                  v
+                  Scope agent | Risk agent | Blocker agent  --->  JSON with evidence
+```
+
+Each agent runs several targeted searches, sends the retrieved text to an LLM (Groq by default, Gemini optional), validates the JSON reply against a schema (one retry on bad output), and then marks every item `verified` or not. Design details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Quick start
+
+Requires Python 3.10 or newer (tested on 3.10 and 3.13).
+
+```bash
+git clone https://github.com/kauntiaakash2/AI-Project-Intelligence-Risk-Advisor.git
+cd AI-Project-Intelligence-Risk-Advisor
+
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env
+```
+
+The first run downloads the embedding model (about 90 MB, needs internet once). For a fully offline smoke test, set `EMBEDDING_BACKEND=hash` in `.env` (much lower search quality, for testing only).
+
+For the agents, add a free key from https://console.groq.com/keys to `.env`:
+
+```
+LLM_PROVIDER=groq
+GROQ_API_KEY=your_key_here
+```
+
+You can also set the provider, key and model from the web UI instead of editing `.env`.
+
+### Run the web app
+
+```bash
+uvicorn app.main:app --reload
+```
+
+- Web UI: http://127.0.0.1:8000/ (upload files, search, run the agents, set the LLM key)
+- API docs: http://127.0.0.1:8000/docs
+
+### Try it from the command line
+
+```bash
+python -m scripts.make_samples            # regenerates the four sample documents
+python -m scripts.ingest_cli --project demo --add sample_docs/proposal.pdf sample_docs/srs.docx sample_docs/meeting_notes.txt sample_docs/tasks.csv --list
+python -m scripts.ingest_cli --project demo --query "Which tasks have no owner?" -k 3
+python -m scripts.run_agents --project demo --out outputs/demo.json
+python -m scripts.validate_agents outputs/demo.json sample_docs/ground_truth.json
+```
+
+Index the documents by name, as above. `sample_docs/` also holds `ground_truth.json`, which is the answer key for validation and is not a document to ingest.
+
+Project IDs may only contain letters, digits, `_` and `-` (1 to 50 characters).
+
+## What the agents return
+
+| Agent | Output |
+|---|---|
+| Scope and Deliverable | goals, milestones with dates, deliverables, out-of-scope items, responsibilities |
+| Risk and Delivery Forecasting | risks with category, severity, likely delivery impact and a suggested mitigation |
+| Blocker and Action Item | action items (owner, due date, status), blockers, pending decisions |
+
+Every item includes:
+
+- `evidence`: a word-for-word quote from the documents
+- `source`: the file the quote came from
+- `verified`: set by code, `true` only if the quote is found in the retrieved text
+
+Treat items with `verified: false` as unconfirmed and check them by hand. A `verified: true` item proves the quote exists, not that the model interpreted it correctly.
+
+## Validation results
+
+Tested on the four bundled sample documents (PDF, DOCX, TXT, CSV) against a hand-written answer key of 19 expected items. In three runs with Groq, 18 of 19 expected items (95%) were found each time, a different item was missed each time, and no returned item had an unverified quote. This is a small test set written by the project author, so it shows the pipeline works, not general accuracy. LLM output varies slightly between runs.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/projects/{project_id}/documents` | Upload and index a file |
+| GET | `/projects/{project_id}/documents` | List indexed documents |
+| DELETE | `/projects/{project_id}/documents/{doc_id}` | Remove a document |
+| POST | `/projects/{project_id}/query` | Search: `{"query": "...", "k": 5}` |
+| POST | `/projects/{project_id}/analyze?agent=all` | Run agents: `all`, `scope`, `risks` or `blockers` |
+| GET / PUT | `/settings/llm` | Read or change the LLM provider, key and model |
+| GET | `/health` | Health check |
+
+## Configuration
+
+All values go in `.env` (see `.env.example`).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `groq` | `groq` or `gemini` |
+| `GROQ_API_KEY`, `GROQ_MODEL` | empty, `llama-3.3-70b-versatile` | Groq settings |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | empty, `gemini-3.7-flash` | Gemini settings |
+| `AGENT_K_PER_QUERY` | `4` | Chunks retrieved per search; lower it (for example 2) if you hit free-tier rate limits |
+| `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `sentence-transformers`, `all-MiniLM-L6-v2` | Embeddings; `hash` is for offline tests only |
+| `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `200`, `30` | Chunk size and overlap |
+| `MAX_UPLOAD_MB` | `20` | Upload size limit |
+| `CHROMA_PATH`, `UPLOAD_DIR` | `data/chroma`, `data/uploads` | Where data is stored |
+
+Model names change over time. If a model is rejected, pick a current one from your provider's model list.
+
+## Project layout
+
+```
+app/
+  main.py            FastAPI app and API routes
+  config.py          Settings and .env handling
+  models.py          Document, Chunk and result models
+  ingestion/         File parsers (PDF, DOCX, CSV, TXT) and the loader
+  rag/               Chunker, embedder, ChromaDB store, KnowledgeBase
+  agents/            Shared agent loop, three agents, LLM clients, schemas
+  static/            Web UI
+scripts/             CLI tools: ingest, run agents, validate, make samples
+sample_docs/         Four sample documents and the validation answer key
+tests/               Automated tests
+docs/                Architecture and project-management files
+```
+
+## Tests
+
+```bash
+pytest -q
+```
+
+The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+
+## Privacy and security notes
+
+- Document text is sent to the LLM provider you choose (Groq or Google) when you run the agents. Do not use confidential documents unless that is acceptable.
+- The app is built for local use and has no login. The `/settings/llm` endpoints can read a masked key and write the key to `.env`. Run it on `127.0.0.1` and do not expose it to the internet without adding authentication.
+- Never commit your `.env` file. It is already listed in `.gitignore`.
+
+## Known limitations
+
+- Scanned PDFs are not supported (no OCR); they are rejected with a clear message.
+- The embedding model is English-focused.
+- A re-saved file with the same name but different contents is stored as a new document, which can cause near-duplicate search results; delete the old version first.
+- Agent output varies slightly between runs, and results should be reviewed by a person.
+
+## Project documents
+
+The Agile plan, defect tracker and unit test plan are in [`docs/project_management/`](docs/project_management):
 
 - [Agile_v0_1_1.xlsx](docs/project_management/Agile_v0_1_1.xlsx)
 - [Defect_Tracker_v0_1_1.xlsx](docs/project_management/Defect_Tracker_v0_1_1.xlsx)
 - [Unit_Test_Plan_v0_1_1.xlsx](docs/project_management/Unit_Test_Plan_v0_1_1.xlsx)
-
-## Setup
-```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env               # optional
-```
-First run downloads the embedding model (~90 MB, needs internet once).
-For a fully offline run, set `EMBEDDING_BACKEND=hash` (lower quality; for testing).
-For development, install `pip install -r requirements-dev.txt`; it includes the runtime and test requirements.
-
-## Try it
-```bash
-python -m scripts.make_samples                                   # creates sample_docs/
-python -m scripts.ingest_cli --project demo --add sample_docs/* --list
-python -m scripts.ingest_cli --project demo --query "Which tasks have no owner?" -k 3
-```
-
-## API
-```bash
-uvicorn app.main:app --reload      # interactive docs: http://127.0.0.1:8000/docs
-curl -F "file=@sample_docs/proposal.pdf" http://127.0.0.1:8000/projects/demo/documents
-curl -X POST http://127.0.0.1:8000/projects/demo/query \
-     -H "Content-Type: application/json" -d '{"query":"project deadlines","k":3}'
-```
-
-## Tests
-```bash
-pip install -r requirements-dev.txt
-pytest -q          # run offline using the hash embedder
-```
-
-## Milestone 2 - agents (Groq by default, Gemini optional)
-Three agents share one loop (`app/agents/base.py`): Scope and Deliverable, Risk and Delivery Forecasting,
-Blocker and Action Item. Each runs several targeted retrievals, asks the LLM for JSON, validates it with Pydantic
-(one retry on bad output), then checks every evidence quote against the retrieved text.
-
-```bash
-# .env:  LLM_PROVIDER=groq  and  GROQ_API_KEY=...   (key from https://console.groq.com/keys)
-python -m scripts.ingest_cli --project demo --add sample_docs/*       # if not already indexed
-python -m scripts.run_agents --project demo --out outputs/demo.json   # all three agents
-python -m scripts.run_agents --project demo --agent risks             # or one agent
-python -m scripts.validate_agents outputs/demo.json sample_docs/ground_truth.json
-# or in the browser: POST /projects/{project_id}/analyze?agent=all at /docs
-```
-Every item has `evidence` (a quote), `source` (file) and `verified` (set by code: true only if the quote
-really appears in the retrieved text). Treat `verified: false` items as unconfirmed.
-
-Validation results: [docs/validation_results.md](docs/validation_results.md).
