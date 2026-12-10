@@ -7,8 +7,11 @@ ARCHITECTURE = Path(__file__).resolve().parent.parent / "docs" / "ARCHITECTURE.m
 def test_architecture_documents_current_api_and_ingestion_behavior():
     content = ARCHITECTURE.read_text(encoding="utf-8")
 
-    assert "Milestones 1 and 2" in content
+    assert "Milestones 1–3" in content
     assert "`/projects/{id}/analyze`" in content
+    assert "`/projects/{id}/documentation`" in content
+    assert "`/projects/{id}/health-score`" in content
+    assert "`/projects/{id}/ask`" in content
     assert "`/settings/llm`" in content
     assert "`/health`" in content
     assert "app/static/" in content

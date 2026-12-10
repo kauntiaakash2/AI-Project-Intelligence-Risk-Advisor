@@ -215,7 +215,7 @@
           <input id="fileInput" type="file" accept=".pdf,.docx,.csv,.txt,.md" multiple hidden>
           <div class="dropzone-icon" aria-hidden="true">+</div>
           <p class="dropzone-title">Drag and drop project files here</p>
-          <p class="dropzone-hint">Re-uploading identical file bytes replaces existing chunks cleanly.</p>
+          <p class="dropzone-hint">Re-uploading a changed file under the same name replaces its older version.</p>
           <button id="browseFilesBtn" type="button" class="btn btn-primary btn-sm">Choose Files</button>
         </div>
 
@@ -261,6 +261,49 @@
 
       <div id="queryStatus" class="status-inline" aria-live="polite"></div>
       <div id="queryResultsContainer" class="query-results"></div>
+    </section>
+
+    <!-- Milestone 3: generated documents, transparent health score and grounded Q&A -->
+    <section class="section workspace-grid" aria-label="Project Intelligence">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Generated Project Documents</h2>
+            <p class="panel-subtitle">Draft user stories, risk register and action items from uploaded files.</p>
+          </div>
+          <button id="generateDocsBtn" type="button" class="btn btn-secondary btn-sm">Generate</button>
+        </div>
+        <div id="generatedDocsStatus" class="status-inline" aria-live="polite"></div>
+        <div id="generatedDocsResults"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Project Health Score</h2>
+            <p class="panel-subtitle">A transparent heuristic using verified scope, risks and blockers.</p>
+          </div>
+          <button id="scoreHealthBtn" type="button" class="btn btn-secondary btn-sm">Calculate</button>
+        </div>
+        <div id="scoreHealthStatus" class="status-inline" aria-live="polite"></div>
+        <div id="scoreHealthResults"></div>
+      </div>
+    </section>
+
+    <section class="section panel" aria-labelledby="assistantHeading">
+      <div class="panel-header">
+        <div>
+          <h2 id="assistantHeading" class="panel-title">Ask About This Project</h2>
+          <p class="panel-subtitle">Answers include quotes checked against uploaded documents.</p>
+        </div>
+      </div>
+      <form id="assistantForm" class="query-form">
+        <label for="assistantQuestion" class="sr-only">Question about the project</label>
+        <input id="assistantQuestion" type="text" maxlength="1000" placeholder="What are our biggest risks?" required>
+        <button id="assistantAskBtn" type="submit" class="btn btn-primary">Ask</button>
+      </form>
+      <div id="assistantStatus" class="status-inline" aria-live="polite"></div>
+      <div id="assistantResults" class="query-results" aria-live="polite"></div>
     </section>
 
     <!-- Agent Analysis Results Section (Structured Schemas + Evidence Verification) -->

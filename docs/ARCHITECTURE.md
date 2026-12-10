@@ -1,4 +1,4 @@
-# AI Project Intelligence & Risk Advisor - Architecture (Milestones 1 and 2)
+# AI Project Intelligence & Risk Advisor - Architecture (Milestones 1–3)
 
 ## 1. Goal
 Turn project artifacts into a searchable, per-project knowledge base and use it to support grounded project analysis.
@@ -18,7 +18,7 @@ Turn project artifacts into a searchable, per-project knowledge base and use it 
                                           retrieve(query,k) |
                                                             v
               Milestone 2: Scope agent | Risk agent | Blocker agent
-              Milestone 3+: Doc generator | Health score | Chat | Dashboard
+              Milestone 3: Doc generator | Health score | Chat
 ```
 
 ## 3. Data models (app/models.py)
@@ -70,6 +70,9 @@ Uploading changed content under an existing filename removes that filename's old
 | DELETE | `/projects/{id}/documents/{doc_id}` | Remove a document |
 | POST | `/projects/{id}/query` | `{query, k}` -> top-k chunks with metadata and score |
 | POST | `/projects/{id}/analyze` | Run all agents or one selected agent |
+| POST | `/projects/{id}/documentation` | Generate grounded user stories, risk register and action items |
+| POST | `/projects/{id}/health-score` | Run agents and compute a deterministic health heuristic |
+| POST | `/projects/{id}/ask` | Answer a project question with checked source citations |
 | GET | `/settings/llm` | Read active LLM settings and masked key status |
 | PUT | `/settings/llm` | Update LLM provider, key, or model |
 
@@ -99,3 +102,9 @@ return "not found" rather than guess; validate JSON against the schema and retry
 - Evidence check is deterministic code, not another LLM call: an item is `verified` only if its quote appears (ignoring case and spacing) in the retrieved context. The model's own `verified` value is ignored.
 - Risk agent receives today's date (to judge overdue work) and the scope agent's milestones and responsibilities.
 - `scripts/validate_agents.py` scores output against `sample_docs/ground_truth.json` (recall, extra items, unverified evidence).
+
+## 10. Milestone 3 implementation notes
+- `DocumentationAgent` uses the same retrieval, JSON validation, and quote checks as the Milestone 2 agents. Drafts contain user stories, risk-register entries, and action items. Unsupported details are left empty or recorded in `not_found`.
+- The health scorer uses only `verified` findings. Scope clarity awards 25 points for each of four populated scope sections. Timeline risk starts at 100 and subtracts 30/15/5 for each high/medium/low risk. Blockers start at 100 and subtract 25 per blocker and 10 per pending decision. Each dimension is clamped to 0–100; the overall score is their rounded mean. With no verified scope evidence it reports insufficient evidence instead of a score. This is a heuristic, not a forecast.
+- The assistant retrieves chunks for the current question and recent user context, then asks the LLM for JSON with source quotes. Code accepts a citation only when that exact source file contains the quote in a retrieved chunk. If none are verified, the assistant declines to assert an answer. Conversation history can clarify a question but is never treated as evidence.
+- Offline scripted-LLM tests exercise retrieval and citations over the sample PDF, DOCX, TXT and CSV files. Live-model accuracy and relevance for Milestone 3 remain unmeasured.
