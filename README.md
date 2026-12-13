@@ -59,7 +59,10 @@ You can also set the provider, key and model from the web UI instead of editing 
 uvicorn app.main:app --reload
 ```
 
-- Web UI: http://127.0.0.1:8000/ (upload files, search, run agents, generate drafts, score health and ask questions)
+- Web UI: http://127.0.0.1:8000/ introduces dedicated Workspace, Agents, Document Generation and Health pages. Workspace contains project selection, uploads, indexed files and model settings. The selected project ID and current session results carry across pages.
+- Project chat: the bottom-right chat bubble is available on the landing and workflow pages. It keeps each project's conversation in the browser session, displays checked source quotes, and offers suggested questions. Click outside the panel or press Escape to close it.
+- Agents: run an individual agent to refresh its results. Run all reuses available results, saves each completed agent, and resumes missing agents after a failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
+- Document Generation: review generated user stories, risk-register entries and action items, then download each document as Markdown.
 - API docs: http://127.0.0.1:8000/docs
 
 ### Try it from the command line
@@ -172,6 +175,10 @@ curl -X POST http://127.0.0.1:8000/projects/demo/ask \
 ```
 
 The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. It counts only findings whose evidence quote was verified. An empty project or one with no verified scope evidence has no score. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
+
+The web dashboard also shows a weighted score for a selected industry profile (general, software, education, healthcare, finance or commerce). Automatic selection uses verified document findings; the profile can be chosen manually. A radar graph compares the three dimensions with their profile targets; hover over a node or focus it with the keyboard to see the score, target and difference. Other views show weighted score contributions, scope evidence coverage, point deductions, dimension gaps, verified risk mix, and the findings behind the calculation. Targets are **internal planning thresholds**, not measured industry peer averages. Use `POST /projects/{project_id}/health-score?industry=software` to select a profile through the API.
+
+Provider errors explain invalid API keys, repeated JSON validation failures and daily token limits. Daily token limits stop immediately rather than retrying; continuing requires available provider quota. Health calculation runs the analysis agents and also consumes model quota.
 
 Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, TXT and CSV files. The 19-item answer key above measures Milestone 2 only; live model accuracy for Milestone 3 has not yet been measured.
 

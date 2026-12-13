@@ -16,7 +16,7 @@ from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
 from app.agents.health import score_project_health
 from app.agents.runner import run_agents
-from app.agents.schemas import DocumentationResult
+from app.agents.schemas import DocumentationResult, ScopeResult
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
 
@@ -37,6 +37,10 @@ class ChatTurn(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     history: list[ChatTurn] = Field(default_factory=list, max_length=6)
+
+
+class AnalyzeRequest(BaseModel):
+    scope: ScopeResult | None = None
 
 
 class LLMSettingsUpdate(BaseModel):
@@ -130,11 +134,12 @@ def query(project_id: ProjectId, body: QueryRequest):
 
 
 @app.post("/projects/{project_id}/analyze")
-def analyze(project_id: ProjectId, agent: str = "all"):
+def analyze(project_id: ProjectId, agent: str = "all", body: AnalyzeRequest | None = None):
     """Run the Milestone 2 agents. agent = all | scope | risks | blockers"""
     try:
         llm = get_llm()
-        return run_agents(KnowledgeBase(project_id), llm, which=agent)
+        return run_agents(KnowledgeBase(project_id), llm, which=agent,
+                          scope=body.scope if body else None)
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))
     except AgentError as exc:
@@ -155,12 +160,14 @@ def generate_documentation(project_id: ProjectId):
 
 
 @app.post("/projects/{project_id}/health-score")
-def project_health_score(project_id: ProjectId):
+def project_health_score(project_id: ProjectId, industry: str = "auto"):
     kb = KnowledgeBase(project_id)
+    if industry not in {"auto", "general", "software", "education", "healthcare", "finance", "commerce"}:
+        raise HTTPException(400, f"Unknown industry '{industry}'.")
     if not kb.documents():
-        return score_project_health({})
+        return score_project_health({}, industry=industry)
     try:
-        return score_project_health(run_agents(kb, get_llm()))
+        return score_project_health(run_agents(kb, get_llm()), industry=industry)
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))
     except AgentError as exc:

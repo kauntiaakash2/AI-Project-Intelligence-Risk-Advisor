@@ -4,6 +4,7 @@ Providers: groq (default), gemini. Choose with LLM_PROVIDER in .env.
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Protocol
 
@@ -48,19 +49,44 @@ def _with_retries(call, provider: str, model: str) -> str:
         except Exception as exc:
             last = exc
             message = str(exc).lower()
+            if (getattr(exc, "status_code", None) == 401 or "invalid_api_key" in message
+                    or "invalid api key" in message or "error code: 401" in message):
+                key_name = "GROQ_API_KEY" if provider == "Groq" else "GEMINI_API_KEY"
+                raise AgentError(
+                    f"{provider} rejected the API key. Replace {key_name} in LLM settings with a valid "
+                    "key, then try again. If you set the key in your shell, update or unset it and "
+                    "restart the server; shell values override .env."
+                ) from exc
             if "413" in message or "request too large" in message:
                 raise AgentError(
                     f"The request is larger than your token-per-minute limit for model {model}. "
                     "Lower AGENT_MAX_CONTEXT_WORDS or AGENT_K_PER_QUERY in .env, or choose a model "
                     "with a higher limit."
                 ) from exc
-            if attempt == 2 or not any(t in message for t in _TRANSIENT):
+            if "429" in message and ("tokens per day" in message or "(tpd)" in message):
+                retry = re.search(r"please try again in ([0-9hms.]+)", message)
+                wait = (f" The provider suggests trying again in {retry.group(1).rstrip('.')}."
+                        if retry else " Try again after the quota resets.")
+                raise AgentError(
+                    f"{provider} daily token limit reached for model {model}.{wait} "
+                    "Use a model or provider with available quota if you need to continue now."
+                ) from exc
+            json_failure = "json_validate_failed" in message or "failed to validate json" in message
+            if attempt == 2 or not (json_failure or any(t in message for t in _TRANSIENT)):
                 break
+            if json_failure:
+                continue
             is_rate_limit = "429" in message or "rate" in message
             delay = _retry_after_seconds(exc) if is_rate_limit else None
             if delay is None:
                 delay = (5, 20)[attempt]
             time.sleep(delay)
+    if last and ("json_validate_failed" in str(last).lower()
+                 or "failed to validate json" in str(last).lower()):
+        raise AgentError(
+            f"{provider} could not generate valid JSON for model {model} after 3 attempts. "
+            "Try a different model or lower AGENT_MAX_CONTEXT_WORDS in .env."
+        ) from last
     raise AgentError(f"{provider} request failed: {last}")
 
 
