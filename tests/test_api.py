@@ -5,6 +5,25 @@ from app.main import app
 client = TestClient(app)
 
 
+def test_workflow_pages_are_served_and_linked_from_landing():
+    landing = client.get("/")
+    assert landing.status_code == 200
+    for page in ("workspace", "agents", "documentation", "health"):
+        path = f"/{page}.html"
+        response = client.get(path)
+        assert response.status_code == 200
+        assert f'data-page="{page}"' in response.text
+        assert 'assistant-widget.js' in response.text
+        assert f'href="{page}.html"' in landing.text
+    assert client.get("/portal.js").status_code == 200
+    assert client.get("/assistant-widget.js").status_code == 200
+    assert client.get("/conversation.html").status_code == 404
+    assert 'href="conversation.html"' not in landing.text
+    assert 'href="reports.html"' not in landing.text
+    assert "Your project starts in the workspace." not in landing.text
+    assert "API Online" not in landing.text
+
+
 def test_upload_list_query_delete(samples):
     with open(samples / "meeting_notes.txt", "rb") as f:
         r = client.post("/projects/p1/documents", files={"file": ("meeting_notes.txt", f, "text/plain")})

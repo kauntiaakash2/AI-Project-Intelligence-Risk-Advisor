@@ -63,6 +63,30 @@ def test_health_score_uses_only_verified_findings_and_explains_formula():
     assert score_project_health({})["score"] is None
 
 
+def test_health_score_uses_document_evidence_for_industry_rubric():
+    scope_item = {"verified": True, "evidence": "Students use the campus portal.",
+                  "source": "proposal.pdf"}
+    analysis = {
+        "scope": {field: [scope_item] for field in
+                  ("goals", "milestones", "deliverables", "responsibilities")},
+        "risks": {"risks": [{"verified": True, "severity": level} for level in
+                            ("high", "low", "low")]},
+        "blockers": {"blockers": [{"verified": True}] * 2,
+                     "pending_decisions": [{"verified": True}]},
+    }
+
+    education = score_project_health(analysis)
+    software = score_project_health(analysis, industry="software")
+
+    assert education["industry"] == "education"
+    assert education["industry_evidence"][0]["source"] == "proposal.pdf"
+    assert education["score"] == 67
+    assert education["industry_score"] == 70
+    assert software["industry_score"] == 66
+    assert education["dimensions"]["scope_clarity"]["weight"] == 0.40
+    assert "not measured industry peers" in education["comparison_note"]
+
+
 def test_assistant_checks_citation_filename_and_quote():
     hit = {"text": QUOTE, "metadata": {"filename": "proposal.txt", "chunk_index": 0}}
 
@@ -132,6 +156,8 @@ def test_milestone3_api_routes_are_offline(tmp_path, monkeypatch):
     assert docs.status_code == 200 and docs.json()["user_stories"][0]["verified"]
     health = client.post("/projects/m3/health-score")
     assert health.status_code == 200 and health.json()["score"] == 75
+    assert client.post("/projects/m3/health-score?industry=education").json()["industry"] == "education"
+    assert client.post("/projects/m3/health-score?industry=unknown").status_code == 400
     answer = client.post("/projects/m3/ask", json={"question": QUOTE})
     assert answer.status_code == 200 and answer.json()["grounded"]
     assert client.post("/projects/m3/ask", json={"question": ""}).status_code == 422

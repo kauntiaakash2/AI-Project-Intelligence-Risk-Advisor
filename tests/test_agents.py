@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -81,7 +82,8 @@ def test_context_deduplicated_and_labelled(kb):
     llm = FakeLLM(['{}'])
     ScopeAgent(kb, llm).run()
     prompt = llm.calls[0][1]
-    assert prompt.count("### meeting_notes.txt (chunk 0)") == 1
+    headers = re.findall(r"^### .+ \(chunk \d+\)$", prompt, flags=re.MULTILINE)
+    assert headers and len(headers) == len(set(headers))
     assert "Today's date:" in prompt
 
 
@@ -120,6 +122,16 @@ def test_runner_passes_scope_to_risks(kb):
         return '{}'
     out = runner.run_agents(kb, FakeLLM(reply), "all")
     assert set(out) == {"scope", "risks", "blockers"}
+
+
+def test_analyze_risk_uses_saved_scope_result(kb, monkeypatch):
+    import app.main as m
+    llm = FakeLLM(['{"risks": []}'])
+    monkeypatch.setattr(m, "get_llm", lambda: llm)
+    response = TestClient(app).post("/projects/agents/analyze?agent=risks", json={
+        "scope": {"milestones": [{"name": "Beta launch", "due_date": "15 December"}]}})
+    assert response.status_code == 200
+    assert "Beta launch" in llm.calls[0][1]
 
 
 def test_runner_unknown_agent(kb):
@@ -185,12 +197,74 @@ def test_groq_client_retries_rate_limit(monkeypatch):
     assert len(fake.requests) == 2
 
 
+def test_groq_daily_token_limit_stops_without_retry(monkeypatch):
+    import app.agents.llm as llm_mod
+    fake = _FakeGroq()
+    def daily_limit(**kwargs):
+        fake.requests.append(kwargs)
+        raise RuntimeError("Error code: 429 - tokens per day (TPD): Limit 200000, "
+                           "Used 198880, Requested 2774. Please try again in 11m54.528s.")
+    fake.create = daily_limit
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda _: pytest.fail("daily limit must not retry"))
+
+    with pytest.raises(AgentError, match=r"daily token limit.*11m54\.528s"):
+        llm_mod.GroqClient("k", "openai/gpt-oss-120b", client=fake).generate("s", "u")
+    assert len(fake.requests) == 1
+
+
 def test_groq_client_gives_up_on_non_transient_error(monkeypatch):
     import app.agents.llm as llm_mod
     fake = _FakeGroq(fail_first=5)
     fake.create = lambda **kw: (_ for _ in ()).throw(RuntimeError("invalid api key"))
     with pytest.raises(AgentError):
         llm_mod.GroqClient("k", "m", client=fake).generate("s", "u")
+
+
+def test_groq_invalid_key_is_reported_without_retry(monkeypatch):
+    from app.agents.llm import GroqClient
+
+    fake = _FakeGroq()
+    def reject(**kwargs):
+        fake.requests.append(kwargs)
+        raise RuntimeError("Error code: 401 - invalid_api_key")
+    fake.create = reject
+    monkeypatch.setattr("app.agents.llm.time.sleep", lambda _: pytest.fail("401 must not retry"))
+
+    with pytest.raises(AgentError, match="Replace GROQ_API_KEY"):
+        GroqClient("bad-key", "m", client=fake).generate("s", "u")
+    assert len(fake.requests) == 1
+
+
+def test_groq_json_validation_failure_retries_without_delay(monkeypatch):
+    from app.agents.llm import GroqClient
+
+    fake = _FakeGroq()
+    original_create = fake.create
+    def fail_once(**kwargs):
+        if not fake.requests:
+            fake.requests.append(kwargs)
+            raise RuntimeError("Error code: 400 - json_validate_failed: Failed to validate JSON")
+        return original_create(**kwargs)
+    fake.create = fail_once
+    monkeypatch.setattr("app.agents.llm.time.sleep", lambda _: pytest.fail("JSON retry must not wait"))
+
+    assert GroqClient("k", "m", client=fake).generate("s", "u") == '{"goals": []}'
+    assert len(fake.requests) == 2
+
+
+def test_groq_repeated_json_validation_failure_is_actionable(monkeypatch):
+    from app.agents.llm import GroqClient
+
+    fake = _FakeGroq()
+    def reject(**kwargs):
+        fake.requests.append(kwargs)
+        raise RuntimeError("Error code: 400 - json_validate_failed")
+    fake.create = reject
+    monkeypatch.setattr("app.agents.llm.time.sleep", lambda _: pytest.fail("JSON retry must not wait"))
+
+    with pytest.raises(AgentError, match="could not generate valid JSON"):
+        GroqClient("k", "m", client=fake).generate("s", "u")
+    assert len(fake.requests) == 3
 
 
 def _retrieval_hit(chunk_id, filename, chunk_index, text, score):
