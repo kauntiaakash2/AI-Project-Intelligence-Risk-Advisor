@@ -1,0 +1,18 @@
+{
+  "user_stories": [
+    [["event"], ["creat", "organis", "organiz"]],
+    [["qr"], ["check-in", "check in", "checkin"]],
+    [["email"], ["remind"]],
+    [["admin"], ["dashboard"]]
+  ],
+  "risk_register": [
+    [["smtp"], ["approval", "pending", "approve"]],
+    [["migration"], ["delay", "fail", "late"]],
+    [["deployment"], ["no owner", "unassigned", "no one", "not assigned", "without an owner"]]
+  ],
+  "action_items": [
+    [["riya"], ["migration"], ["api contract"]],
+    [["meera"], ["test case"], ["registration"]],
+    [["arjun"], ["smtp"]]
+  ]
+}
