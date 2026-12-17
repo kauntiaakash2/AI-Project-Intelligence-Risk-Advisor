@@ -1,4 +1,4 @@
-# AI Project Intelligence & Risk Advisor - Architecture (Milestones 1–3)
+# AI Project Intelligence & Risk Advisor - Architecture (Milestones 1–4)
 
 ## 1. Goal
 Turn project artifacts into a searchable, per-project knowledge base and use it to support grounded project analysis.
@@ -19,6 +19,7 @@ Turn project artifacts into a searchable, per-project knowledge base and use it 
                                                             v
               Milestone 2: Scope agent | Risk agent | Blocker agent
               Milestone 3: Doc generator | Health score | Chat
+              Milestone 4: Full analysis -> saved snapshot -> dashboard
 ```
 
 ## 3. Data models (app/models.py)
@@ -64,6 +65,8 @@ Uploading changed content under an existing filename removes that filename's old
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/projects/{id}/dashboard` | Read saved analysis, health, timestamp, model and changes without generation |
+| POST | `/projects/{id}/insights/refresh` | Run agents sequentially and publish a new snapshot |
 | GET | `/health` | Service health check |
 | POST | `/projects/{id}/documents` | Upload and index a file |
 | GET | `/projects/{id}/documents` | List indexed documents |
@@ -93,13 +96,13 @@ return "not found" rather than guess; validate JSON against the schema and retry
 ## 8. Known limitations
 - No OCR for scanned PDFs.
 - English-only embedding model.
-- Word-count chunking approximates tokens; fine for MiniLM's 256-token window.
+- Word-count chunking can exceed the embedding token window.
 - Project document, query, and analysis routes do not have authentication; protect them before shared deployment.
 
 ## 9. Milestone 2 implementation notes
 - `app/agents/llm.py`: `LLMClient` interface with Groq (default, JSON mode, temperature 0) and Gemini implementations, both retrying on rate limits; pick with `LLM_PROVIDER`. Agents depend on the interface, so tests use a scripted fake.
 - `app/agents/base.py`: retrieve with several targeted queries, de-duplicate chunks, label each block with its filename and chunk, ask for JSON, validate with Pydantic, retry once on invalid output.
-- Evidence check is deterministic code, not another LLM call: an item is `verified` only if its quote appears (ignoring case and spacing) in the retrieved context. The model's own `verified` value is ignored.
+- Evidence check is deterministic code, not another LLM call: an item is `verified` only if its quote appears (ignoring case and spacing) in a retrieved chunk of the named source. The model's own `verified` value is ignored.
 - Risk agent receives today's date (to judge overdue work) and the scope agent's milestones and responsibilities.
 - `scripts/validate_agents.py` scores output against `sample_docs/ground_truth.json` (recall, extra items, unverified evidence).
 
@@ -111,3 +114,9 @@ return "not found" rather than guess; validate JSON against the schema and retry
 - Offline scripted-LLM tests exercise retrieval and citations over the sample PDF, DOCX, TXT and CSV files. Live-model accuracy and relevance for Milestone 3 remain unmeasured.
 
 The primary Groq model is `openai/gpt-oss-120b`. Select the backup `openai/gpt-oss-20b` manually. Scores from different models are not comparable.
+
+## 11. Milestone 4 dashboard
+
+Complete server analysis and health runs save a project snapshot beside Chroma. Individual Agents page requests remain in browser session storage. Dashboard reads compare saved document IDs and filenames against the index. Upload, replacement and deletion update search immediately without calling the model. The dashboard marks older evidence as stale until an explicit full run succeeds. **Update insights** runs scope, risk and blocker in order with an optional delay. A temporary file and atomic replacement preserve the previous result on provider failure.
+
+See [technical documentation](TECHNICAL_DOCUMENTATION.md) for the persistence format, [test plan](TEST_PLAN.md) for coverage and [demo script](DEMO_SCRIPT.md) for the walkthrough.

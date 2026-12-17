@@ -4,13 +4,14 @@
 
 Upload your project documents (proposals, specs, meeting notes, task lists) and get a searchable knowledge base plus three analysis agents that extract the project's scope, delivery risks, blockers and action items. Milestone 3 adds document drafts, a project health score and conversational Q&A. The code checks returned evidence quotes against retrieved documents.
 
-Built across three milestones:
+Built across four milestones.
 
 | Milestone | What it delivers |
 |---|---|
 | 1 | Document ingestion (PDF, DOCX, CSV, TXT) and a RAG pipeline: chunking, embeddings, ChromaDB search |
 | 2 | Three agents on top of the knowledge base: Scope and Deliverable, Risk and Delivery Forecasting, Blocker and Action Item |
 | 3 | Grounded project-document drafts, an evidence-based health score, and conversational Q&A |
+| 4 | Saved dashboard, incremental updates, evidence evaluation and end-to-end tests |
 
 ## How it works
 
@@ -59,7 +60,7 @@ You can also set the provider, key and model from the web UI instead of editing 
 uvicorn app.main:app --reload
 ```
 
-- Web UI: http://127.0.0.1:8000/ introduces dedicated Workspace, Agents, Document Generation and Health pages. Workspace contains project selection, uploads, indexed files and model settings. The selected project ID and current session results carry across pages.
+- Web UI: http://127.0.0.1:8000/ introduces dedicated Workspace, Agents, Document Generation, Health and Dashboard pages. Workspace contains project selection, uploads, indexed files and model settings. The selected project ID and current session results carry across pages.
 - Project chat: the bottom-right chat bubble is available on the landing and workflow pages. It keeps each project's conversation in the browser session, displays checked source quotes, and offers suggested questions. Click outside the panel or press Escape to close it.
 - Agents: run an individual agent to refresh its results. Run all reuses available results, saves each completed agent, and resumes missing agents after a failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
 - Document Generation: review generated user stories, risk-register entries and action items, then download each document as Markdown.
@@ -115,6 +116,8 @@ Full results: [docs/validation_results.md](docs/validation_results.md).
 | POST | `/projects/{project_id}/health-score` | Score verified scope, risks and blockers |
 | POST | `/projects/{project_id}/ask` | Ask a question with optional conversation history; receive checked citations |
 | GET / PUT | `/settings/llm` | Read or change the LLM provider, key and model |
+| GET | `/projects/{project_id}/dashboard` | Read saved findings, health and document changes |
+| POST | `/projects/{project_id}/insights/refresh` | Run the three analysis agents sequentially and save |
 | GET | `/health` | Health check |
 
 ## Configuration
@@ -141,6 +144,7 @@ Use `openai/gpt-oss-120b` as the primary model and select `openai/gpt-oss-20b` m
 ```
 app/
   main.py            FastAPI app and API routes
+  insights.py        Saved analysis and inventory changes
   config.py          Settings and .env handling
   models.py          Document, Chunk and result models
   ingestion/         File parsers (PDF, DOCX, CSV, TXT) and the loader
@@ -148,7 +152,7 @@ app/
   agents/            Analysis and documentation agents, Q&A, health scorer, LLM clients
   static/            Web UI
 scripts/             CLI tools: ingest, run agents, validate, make samples
-sample_docs/         Four sample documents and the validation answer key
+sample_docs/         Four sample documents and validation keys
 tests/               Automated tests
 docs/                Architecture and project-management files
 ```
@@ -160,7 +164,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+The repository suite passed 96 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 
@@ -197,6 +201,26 @@ Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, 
 - Uploading a changed file with the same name replaces its older version in that project. Search results also remove exact duplicate text from the same filename.
 - Agent output varies slightly between runs, and results should be reviewed by a person.
 
+## Milestone 4
+
+Select a project in Workspace and open [Dashboard](http://127.0.0.1:8000/dashboard.html). **Update insights** runs scope, risk and blocker agents sequentially. Full API analysis and Calculate project health also save complete analyses. Individual Agents page calls, including its resumable Run all sequence, use browser session storage. These calls do not publish a complete snapshot.
+
+The dashboard shows the last saved model and time, verified findings, equal-weight health and its dimensions. An upload, replacement or deletion changes retrieval immediately. Reopen Dashboard to see the changed filenames. A failed refresh leaves the previous snapshot available. Opening Dashboard and indexing files consume no LLM quota.
+
+### Optional live checks
+
+Install `requirements-dev.txt`. Use the indexed sample project for the validators and a new empty project for the end-to-end flow. Each command consumes model quota. The end-to-end script runs the API in-process, uploads the samples, adds and deletes a test note and saves the observed steps to `outputs/e2e_report.md`. Archive the report before repeating. Its pause applies between model-using endpoints.
+
+```bash
+python -m scripts.validate_assistant --project demo --runs 1 --pause 20 --out outputs/chat.json
+python -m scripts.validate_documentation --project demo --out outputs/drafts.json
+python -m scripts.e2e_live --project demo_live --pause 20
+```
+
+The assistant check scores grounded answers, refusals and keyword-bearing citations. The draft check counts verified matches, field presence and missing evidence. Review the original quotes manually. Milestone 3 and 4 live results remain **TO BE FILLED AFTER LIVE RUN**.
+
+See the [technical reference](docs/TECHNICAL_DOCUMENTATION.md), [project report](docs/PROJECT_REPORT.md), [test plan](docs/TEST_PLAN.md) and [demo walkthrough](docs/DEMO_SCRIPT.md).
+
 ## Project documents
 
 The Agile plan, defect tracker and unit test plan are in [`docs/project_management/`](docs/project_management):
@@ -204,8 +228,3 @@ The Agile plan, defect tracker and unit test plan are in [`docs/project_manageme
 - [Agile_v0_1_1.xlsx](docs/project_management/Agile_v0_1_1.xlsx)
 - [Defect_Tracker_v0_1_1.xlsx](docs/project_management/Defect_Tracker_v0_1_1.xlsx)
 - [Unit_Test_Plan_v0_1_1.xlsx](docs/project_management/Unit_Test_Plan_v0_1_1.xlsx)
-
-### Validate the assistant
-
-After indexing the sample files, run `python -m scripts.validate_assistant --project demo --runs 1 --pause 20 --out outputs/chat.json`.
-This uses live model quota. Review the answers and citations alongside the keyword and refusal checks.
