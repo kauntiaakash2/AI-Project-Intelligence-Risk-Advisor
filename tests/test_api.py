@@ -74,7 +74,7 @@ def test_llm_settings_get_and_put(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setenv("ADMIN_TOKEN", "")
     monkeypatch.setenv("GROQ_API_KEY", "gsk_1234567890abcd")
-    monkeypatch.setenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-120b")
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("GEMINI_MODEL", "")
 

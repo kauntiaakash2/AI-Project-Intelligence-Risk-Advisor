@@ -124,15 +124,17 @@ All values go in `.env` (see `.env.example`).
 | Variable | Default | Meaning |
 |---|---|---|
 | `LLM_PROVIDER` | `groq` | `groq` or `gemini` |
-| `GROQ_API_KEY`, `GROQ_MODEL` | empty, `llama-3.3-70b-versatile` | Groq settings |
+| `GROQ_API_KEY`, `GROQ_MODEL` | empty, `openai/gpt-oss-120b` | Groq settings |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | empty, `gemini-3.7-flash` | Gemini settings |
-| `AGENT_K_PER_QUERY` | `4` | Chunks retrieved per search; lower it (for example 2) if you hit free-tier rate limits |
+| `AGENT_K_PER_QUERY` | `3` | Chunks retrieved per search; lower it (for example 2) if you hit free-tier rate limits |
 | `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `sentence-transformers`, `all-MiniLM-L6-v2` | Embeddings; `hash` is for offline tests only |
 | `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `200`, `30` | Chunk size and overlap |
+| `AGENT_MAX_CONTEXT_WORDS` | `1200` | Retrieved word budget, with at least one chunk when available |
+| `INSIGHTS_AGENT_PAUSE_SECONDS` | `0` | Delay between refresh agents. The sample configuration recommends 20 seconds. |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 | `CHROMA_PATH`, `UPLOAD_DIR` | `data/chroma`, `data/uploads` | Where data is stored |
 
-Model names change over time. If a model is rejected, pick a current one from your provider's model list.
+Use `openai/gpt-oss-120b` as the primary model and select `openai/gpt-oss-20b` manually as the backup. Scores from different models are not comparable. The smaller context reduces pressure on the 8,000 tokens-per-minute quota. Prompt length and output still count. The current Groq client ignores the reasoning, completion cap and fallback placeholders in the template.
 
 ## Project layout
 

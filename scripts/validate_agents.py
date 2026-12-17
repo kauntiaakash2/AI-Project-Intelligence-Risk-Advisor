@@ -47,6 +47,7 @@ def main(argv: list[str]) -> int:
     output = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     truth = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
     report = validate(output, truth)
+    print("Model:", output.get("_model", "unrecorded"))
     tot_e = tot_f = tot_u = tot_r = 0
     print(f"{'section':<28}{'found':>8}{'returned':>10}{'extra':>7}{'unverified':>12}")
     for key, r in report.items():

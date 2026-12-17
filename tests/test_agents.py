@@ -182,7 +182,7 @@ class _FakeGroq:
 def test_groq_client_request_shape():
     from app.agents.llm import GroqClient
     fake = _FakeGroq()
-    out = GroqClient("k", "llama-3.3-70b-versatile", client=fake).generate("SYS", "USER")
+    out = GroqClient("k", "openai/gpt-oss-120b", client=fake).generate("SYS", "USER")
     req = fake.requests[0]
     assert out == '{"goals": []}'
     assert req["response_format"] == {"type": "json_object"} and req["temperature"] == 0
@@ -329,12 +329,19 @@ def test_agent_context_with_generous_budget_drops_nothing(monkeypatch, caplog):
     assert "Context trimmed" not in caplog.text
 
 
-def test_agent_context_word_budget_defaults_to_2500(monkeypatch):
+def test_agent_context_word_budget_defaults_to_1200(monkeypatch):
     from app.config import get_settings
 
     monkeypatch.delenv("AGENT_MAX_CONTEXT_WORDS", raising=False)
 
-    assert get_settings().agent_max_context_words == 2500
+    monkeypatch.delenv("AGENT_K_PER_QUERY", raising=False)
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.delenv("INSIGHTS_AGENT_PAUSE_SECONDS", raising=False)
+    settings = get_settings()
+    assert settings.agent_max_context_words == 1200
+    assert settings.agent_k_per_query == 3
+    assert settings.groq_model == "openai/gpt-oss-120b"
+    assert settings.insights_agent_pause_seconds == 0
 
 
 def test_groq_413_error_is_not_retried(monkeypatch):
@@ -394,3 +401,16 @@ def test_groq_rate_limit_without_retry_after_uses_5_then_20(monkeypatch):
     assert GroqClient("k", "m", client=fake).generate("s", "u") == '{"goals": []}'
     assert len(fake.requests) == 3
     assert sleeps == [5, 20]
+
+
+def test_groq_sample_settings_and_ui_choices():
+    from pathlib import Path
+    from dotenv import dotenv_values
+    sample = dotenv_values(".env.example")
+    assert sample["GROQ_MODEL"] == "openai/gpt-oss-120b"
+    assert sample["GROQ_FALLBACK_MODEL"] == "openai/gpt-oss-20b"
+    assert sample["AGENT_K_PER_QUERY"] == "3"
+    assert sample["AGENT_MAX_CONTEXT_WORDS"] == "1200"
+    assert sample["INSIGHTS_AGENT_PAUSE_SECONDS"] == "20"
+    assert {"GROQ_REASONING_EFFORT", "GROQ_MAX_COMPLETION_TOKENS"} <= sample.keys()
+    assert 'groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]' in Path("app/static/portal.js").read_text()

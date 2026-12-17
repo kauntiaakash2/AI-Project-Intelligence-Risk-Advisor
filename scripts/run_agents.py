@@ -3,7 +3,7 @@
   python -m scripts.run_agents --project demo                    # all agents
   python -m scripts.run_agents --project demo --agent risks
   python -m scripts.run_agents --project demo --out outputs/demo.json
-Needs GEMINI_API_KEY in .env, and documents already ingested for the project.
+Needs the selected provider key, and documents already ingested for the project.
 """
 import argparse
 import json
@@ -38,14 +38,17 @@ def main() -> int:
     ap.add_argument("--out")
     a = ap.parse_args()
     try:
-        result = run_agents(KnowledgeBase(a.project), get_llm(), which=a.agent)
+        kb = KnowledgeBase(a.project)
+        llm = get_llm()
+        result = run_agents(kb, llm, which=a.agent)
     except (AgentError, ValueError) as exc:
         print(f"Error: {exc}")
         return 1
+    print(f"Model: {llm.model}")
     summarize(result)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps(result, indent=2), encoding="utf-8")
+        Path(a.out).write_text(json.dumps({"_model": llm.model, **result}, indent=2), encoding="utf-8")
         print(f"Saved {a.out}")
     return 0
 

@@ -7,6 +7,7 @@ from app.rag import vector_store
 def isolated_env(monkeypatch, tmp_path):
     """Each test gets its own Chroma dir, upload dir and the offline hash embedder."""
     monkeypatch.setenv("EMBEDDING_BACKEND", "hash")
+    monkeypatch.setenv("INSIGHTS_AGENT_PAUSE_SECONDS", "0")
     monkeypatch.setenv("CHROMA_PATH", str(tmp_path / "chroma"))
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
     vector_store._client.cache_clear()
