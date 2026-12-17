@@ -1,10 +1,7 @@
 """Draft missing project documents using only indexed source material."""
-import re
 
-from pydantic import BaseModel
-
-from app.agents.base import BaseAgent, _norm
-from app.agents.schemas import DocumentationResult, EvidenceItem
+from app.agents.base import BaseAgent
+from app.agents.schemas import DocumentationResult
 
 
 class DocumentationAgent(BaseAgent):
@@ -33,16 +30,3 @@ class DocumentationAgent(BaseAgent):
                     "evidence": "exact quote", "source": "file.csv"}],
   "not_found": ["information absent from the documents"]
 }"""
-
-    def _verify(self, result: BaseModel, context: str) -> None:
-        source_text: dict[str, str] = {}
-        for block in re.split(r"(?=^### .+ \(chunk \d+\)\n)", context, flags=re.MULTILINE):
-            match = re.match(r"### (.+) \(chunk \d+\)\n", block)
-            if match:
-                source_text[match.group(1)] = source_text.get(match.group(1), "") + " " + block[match.end():]
-        for items in result.__dict__.values():
-            if isinstance(items, list):
-                for item in items:
-                    if isinstance(item, EvidenceItem):
-                        quote = _norm(item.evidence)
-                        item.verified = len(quote) >= 8 and quote in _norm(source_text.get(item.source, ""))

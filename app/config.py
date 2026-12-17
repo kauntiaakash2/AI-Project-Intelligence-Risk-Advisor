@@ -33,6 +33,8 @@ class Settings:
     chunk_overlap_words: int = _env_int("CHUNK_OVERLAP_WORDS", 30)
     max_upload_mb: int = _env_int("MAX_UPLOAD_MB", 20)
     admin_token: str = _env("ADMIN_TOKEN", "")
+    insights_agent_pause_seconds: float = field(
+        default_factory=lambda: float(os.getenv("INSIGHTS_AGENT_PAUSE_SECONDS", "0")))
     # Milestone 2 (agents)
     llm_provider: str = _env("LLM_PROVIDER", "groq")
     groq_api_key: str = _env("GROQ_API_KEY", "")

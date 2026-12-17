@@ -17,7 +17,7 @@ from app.agents.documentation_agent import DocumentationAgent
 from app.agents.health import score_project_health
 from app.agents.runner import run_agents
 from app.agents.schemas import DocumentationResult, ScopeResult
-from app.insights import dashboard
+from app.insights import dashboard, save_analysis
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
 
@@ -139,12 +139,38 @@ def project_dashboard(project_id: ProjectId):
     return dashboard(KnowledgeBase(project_id))
 
 
+def _full_analysis(kb, llm, *, refresh=False):
+    documents = kb.documents()
+    if refresh and not documents:
+        raise HTTPException(400, "Upload documents before updating insights.")
+    options = {"pause": get_settings().insights_agent_pause_seconds} if refresh else {}
+    analysis = run_agents(kb, llm, **options)
+    if documents:
+        save_analysis(kb.project_id, documents, analysis, llm)
+    return analysis
+
+
+@app.post("/projects/{project_id}/insights/refresh")
+def refresh_insights(project_id: ProjectId):
+    kb = KnowledgeBase(project_id)
+    try:
+        _full_analysis(kb, get_llm(), refresh=True)
+        return dashboard(kb)
+    except LLMConfigError as exc:
+        raise HTTPException(503, str(exc))
+    except AgentError as exc:
+        raise HTTPException(502, str(exc))
+
+
 @app.post("/projects/{project_id}/analyze")
 def analyze(project_id: ProjectId, agent: str = "all", body: AnalyzeRequest | None = None):
     """Run the Milestone 2 agents. agent = all | scope | risks | blockers"""
     try:
         llm = get_llm()
-        return run_agents(KnowledgeBase(project_id), llm, which=agent,
+        kb = KnowledgeBase(project_id)
+        if agent == "all":
+            return _full_analysis(kb, llm)
+        return run_agents(kb, llm, which=agent,
                           scope=body.scope if body else None)
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))
@@ -173,7 +199,7 @@ def project_health_score(project_id: ProjectId, industry: str = "auto"):
     if not kb.documents():
         return score_project_health({}, industry=industry)
     try:
-        return score_project_health(run_agents(kb, get_llm()), industry=industry)
+        return score_project_health(_full_analysis(kb, get_llm()), industry=industry)
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))
     except AgentError as exc:

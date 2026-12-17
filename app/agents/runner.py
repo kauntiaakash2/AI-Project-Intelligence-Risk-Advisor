@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 
 from app.agents.blocker_agent import BlockerAgent
 from app.agents.llm import AgentError, LLMClient
@@ -14,7 +15,8 @@ AGENT_NAMES = ("scope", "risks", "blockers")
 
 
 def run_agents(kb: KnowledgeBase, llm: LLMClient, which: str = "all",
-               today: dt.date | None = None, scope: ScopeResult | None = None) -> dict:
+               today: dt.date | None = None, scope: ScopeResult | None = None,
+               pause: float = 0) -> dict:
     if which != "all" and which not in AGENT_NAMES:
         raise AgentError(f"Unknown agent '{which}'. Choose from: all, {', '.join(AGENT_NAMES)}")
     wanted = AGENT_NAMES if which == "all" else (which,)
@@ -24,7 +26,11 @@ def run_agents(kb: KnowledgeBase, llm: LLMClient, which: str = "all",
         scope_result = ScopeAgent(kb, llm, today=today).run()
         out["scope"] = scope_result.model_dump()
     if "risks" in wanted:
+        if out and pause > 0:
+            time.sleep(pause)
         out["risks"] = RiskAgent(kb, llm, scope=scope_result, today=today).run().model_dump()
     if "blockers" in wanted:
+        if out and pause > 0:
+            time.sleep(pause)
         out["blockers"] = BlockerAgent(kb, llm, today=today).run().model_dump()
     return out

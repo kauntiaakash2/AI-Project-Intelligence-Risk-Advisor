@@ -1,5 +1,7 @@
 """Project dashboard snapshots, separate from the vector index."""
 import json
+from datetime import datetime, timezone
+from tempfile import NamedTemporaryFile
 from pathlib import Path
 
 from app.agents.health import score_project_health
@@ -16,16 +18,42 @@ def fingerprint(documents):
     return sorted(doc["doc_id"] for doc in documents)
 
 
+def save_analysis(project_id, documents, analysis, llm):
+    path = snapshot_path(project_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    snapshot = {"timestamp": datetime.now(timezone.utc).isoformat(),
+                "model": getattr(llm, "model", "unrecorded"),
+                "documents": documents, "fingerprint": fingerprint(documents),
+                "analysis": analysis}
+    with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as file:
+        temp = Path(file.name)
+        try:
+            json.dump(snapshot, file)
+            file.close()
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def changes(before, after):
+    old = {d["filename"]: d["doc_id"] for d in before}
+    new = {d["filename"]: d["doc_id"] for d in after}
+    return {"added": sorted(new.keys() - old.keys()), "removed": sorted(old.keys() - new.keys()),
+            "replaced": sorted(k for k in old.keys() & new.keys() if old[k] != new[k])}
+
+
 def dashboard(kb):
     documents = kb.documents()
     path = snapshot_path(kb.project_id)
     saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     analysis = saved.get("analysis")
+    delta = changes(saved.get("documents", documents), documents)
     return {
         "document_count": len(documents),
         "timestamp": saved.get("timestamp"),
         "model": saved.get("model"),
         "analysis": analysis,
         "health": score_project_health(analysis) if analysis else None,
-        "stale": bool(saved) and fingerprint(documents) != saved["fingerprint"],
+        "changes": delta,
+        "stale": bool(saved) and (fingerprint(documents) != saved["fingerprint"] or any(delta.values())),
     }

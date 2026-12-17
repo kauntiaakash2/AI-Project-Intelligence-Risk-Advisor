@@ -98,15 +98,17 @@ class BaseAgent:
         )
 
     # ---- verification ----
-    def _verify(self, result: BaseModel, context: str) -> None:
-        ctx = _norm(context)
+    def _verify(self, result: BaseModel, hits: list[dict]) -> None:
+        sources = [(h["metadata"]["filename"], _norm(h["text"])) for h in hits]
         for value in result.__dict__.values():
             if not isinstance(value, list):
                 continue
             for item in value:
                 if isinstance(item, EvidenceItem):
                     ev = _norm(item.evidence)
-                    item.verified = len(ev) >= 8 and ev in ctx
+                    item.verified = len(ev) >= 8 and any(
+                        item.source == filename and ev in text for filename, text in sources
+                    )
 
     # ---- main entry ----
     def run(self) -> BaseModel:
@@ -128,5 +130,5 @@ class BaseAgent:
         else:
             raise AgentError(f"{self.name}: model did not return valid JSON after retry.")
 
-        self._verify(result, context)
+        self._verify(result, hits)
         return result
