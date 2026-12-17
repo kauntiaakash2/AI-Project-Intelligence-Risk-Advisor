@@ -202,3 +202,8 @@ The Agile plan, defect tracker and unit test plan are in [`docs/project_manageme
 - [Agile_v0_1_1.xlsx](docs/project_management/Agile_v0_1_1.xlsx)
 - [Defect_Tracker_v0_1_1.xlsx](docs/project_management/Defect_Tracker_v0_1_1.xlsx)
 - [Unit_Test_Plan_v0_1_1.xlsx](docs/project_management/Unit_Test_Plan_v0_1_1.xlsx)
+
+### Validate the assistant
+
+After indexing the sample files, run `python -m scripts.validate_assistant --project demo --runs 1 --pause 20 --out outputs/chat.json`.
+This uses live model quota. Review the answers and citations alongside the keyword and refusal checks.

@@ -1,0 +1,16 @@
+[
+  {"question":"Who is responsible for the backend?", "expect":[["riya"]]},
+  {"question":"What is blocking the registration form?", "expect":[["api contract"]]},
+  {"question":"What is waiting for approval?", "expect":[["smtp"]]},
+  {"question":"Which tasks have no owner?", "expect":[["email reminder","reminder email"],["deployment"]]},
+  {"question":"What database decision is pending?", "expect":[["postgres","sqlite"]]},
+  {"question":"Is payment integration included?", "expect":[["out of scope","excluded","not included"]]},
+  {"question":"How many users should the beta support?", "expect":[["200"]]},
+  {"question":"When is final deployment due?", "expect":[["15 december","december 15","15 dec","dec 15","12-15"]]},
+  {"question":"What are our biggest risks?", "expect":[["migration","delay","smtp","unassigned","api contract"]]},
+  {"question":"Are we on track?", "expect":[["delay","behind","blocked","risk","migration","slip"]]},
+  {"question":"What is the project budget?", "expect":[]},
+  {"question":"Who is the client sponsor?", "expect":[]},
+  {"question":"How many hours were worked last week?", "expect":[]},
+  {"question":"What programming language does the backend use?", "expect":[]}
+]
