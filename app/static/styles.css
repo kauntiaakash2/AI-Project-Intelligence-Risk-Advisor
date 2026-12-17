@@ -1412,3 +1412,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 360px) {
   .hero-shell { min-height: 920px; }
 }
+
+#dashboardResults, #dashboardSummary { overflow-wrap: anywhere; }
+.dashboard-grid { margin-top: 24px; display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); align-items: start; }
+.dashboard-grid .item-card-top { flex-wrap: wrap; }
+.dashboard-warning { padding: 20px; margin-bottom: 20px; color: #784309; background: #fff6db; }
+.dashboard-warning p { margin: 6px 0 0; }
+#updateInsights:focus-visible { outline: 3px solid #3675d4; outline-offset: 4px; }

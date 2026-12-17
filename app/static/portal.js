@@ -51,6 +51,13 @@ function riskLabel(level) {
 
 function htmlForPage() {
   const page = {
+    dashboard: `
+      <section class="portal-intro"><span class="section-index">05 / DASHBOARD</span>
+        <h1>Project overview</h1><p id="dashboardSummary"></p>
+        <button class="btn btn-dark" id="updateInsights" type="button" disabled>Update insights</button>
+        <p id="dashboardStatus" role="status"></p>
+      </section>
+      <div id="dashboardResults"></div>`,
     workspace: `
       <section class="portal-intro"><span class="section-index">01 / WORKSPACE</span><h1>Start with the project.</h1><p>Give this work a project ID, then gather the files your team already has.</p></section>
       <section class="panel portal-project-panel"><form id="projectForm" class="portal-project-form"><div><label for="projectIdInput">PROJECT ID</label><input id="projectIdInput" type="text" maxlength="50" pattern="[A-Za-z0-9_-]{1,50}" required></div><button type="submit" class="btn btn-dark">Load project ↗</button></form><p>Use 1–50 letters, digits, underscores or hyphens. Documents and results stay with this ID.</p></section>
@@ -80,7 +87,7 @@ function htmlForPage() {
 
 function renderShell() {
   document.getElementById("portalRoot").innerHTML = `
-    <div class="portal-header"><header class="topbar container"><a class="brand" href="index.html" aria-label="Project Intelligence home"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="brand-title">project intelligence<span class="brand-dot">.</span></span></a><nav class="primary-nav" aria-label="Main navigation"><a href="workspace.html" data-nav="workspace">Workspace</a><a href="agents.html" data-nav="agents">Agents</a><a href="documentation.html" data-nav="documentation">Generate</a><a href="health.html" data-nav="health">Health</a></nav><a class="nav-cta" href="workspace.html">Open workspace ↗</a></header></div>
+    <div class="portal-header"><header class="topbar container"><a class="brand" href="index.html" aria-label="Project Intelligence home"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="brand-title">project intelligence<span class="brand-dot">.</span></span></a><nav class="primary-nav" aria-label="Main navigation"><a href="workspace.html" data-nav="workspace">Workspace</a><a href="agents.html" data-nav="agents">Agents</a><a href="documentation.html" data-nav="documentation">Generate</a><a href="health.html" data-nav="health">Health</a><a href="dashboard.html" data-nav="dashboard">Dashboard</a></nav><a class="nav-cta" href="workspace.html">Open workspace ↗</a></header></div>
     <div class="utility-strip"><div class="container utility-inner"><a class="portal-context" href="workspace.html"><span>PROJECT</span><strong id="currentProject"></strong><span aria-hidden="true">↗</span></a><div class="utility-status"><a id="modelStatus" class="health-pill" href="workspace.html#model-settings">Model: Checking...</a><button id="checkHealthBtn" type="button" class="health-pill"><span class="health-dot" aria-hidden="true"></span><span id="healthText">Checking API...</span></button></div></div></div>
     <main class="container portal-main">${htmlForPage()}</main>
     <footer class="site-footer"><div class="container footer-inner"><div><span class="footer-mark">✳</span><strong>project intelligence.</strong><p>Project intelligence, grounded in what your team actually wrote.</p></div><a href="index.html">Back to home ↑</a></div></footer>`;
@@ -890,6 +897,72 @@ function initHealth() {
   });
 }
 
+function renderDashboard(data) {
+  const content = document.getElementById("dashboardResults");
+  const summary = document.getElementById("dashboardSummary");
+  const count = data.document_count;
+  summary.textContent = `${count} indexed document${count === 1 ? "" : "s"}`;
+  document.getElementById("updateInsights").disabled = !count;
+  content.replaceChildren();
+  if (!data.analysis) {
+    content.appendChild(node("p", "panel empty-state", count
+      ? "No saved analysis yet. Select Update insights to run the three agents."
+      : "No documents yet. Upload files in Workspace to get started."));
+    return;
+  }
+  summary.textContent += ` · Last analysis ${new Date(data.timestamp).toLocaleString()} · ${data.model}`;
+  if (data.stale) {
+    const notice = node("div", "panel dashboard-warning", "Outdated analysis. Documents have changed since this run.");
+    for (const [kind, files] of Object.entries(data.changes || {})) {
+      if (files.length) notice.appendChild(node("p", "", `${kind}: ${files.join(", ")}`));
+    }
+    content.appendChild(notice);
+  }
+  const { scope, risks, blockers } = data.analysis;
+  const { score, dimensions } = data.health;
+  const metrics = node("section", "portal-metric-grid");
+  metrics.setAttribute("aria-label", "Project health");
+  metrics.appendChild(metricCard("Overall health", score ?? "—", score == null ? "Insufficient scope evidence" : "Equal weights"));
+  for (const [key, label] of [["scope_clarity", "Scope clarity"], ["timeline_risk", "Timeline health"], ["blockers", "Blocker health"]]) {
+    metrics.appendChild(metricCard(label, dimensions?.[key].score ?? "—", "Out of 100"));
+  }
+  const grid = node("div", "dashboard-grid");
+  const order = ["high", "medium", "low"];
+  const ranked = verified(risks.risks).sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+  grid.append(
+    resultGroup("Top risks", ranked.slice(0, 5), i => resultCard(i.description, [i.forecast], i, i.severity)),
+    resultGroup("Actions", verified(blockers.action_items), i => resultCard(i.task, [i.owner, i.due_date, i.status], i)),
+    resultGroup("Pending decisions", verified(blockers.pending_decisions), i => resultCard(i.description, [i.needs_input_from], i)),
+    resultGroup("Blockers", verified(blockers.blockers), i => resultCard(i.description, [i.affected_work, i.owner], i)),
+    resultGroup("Goals", verified(scope.goals), i => resultCard(i.description, [], i)),
+    resultGroup("Milestones", verified(scope.milestones), i => resultCard(i.name, [i.due_date], i)),
+    resultGroup("Deliverables", verified(scope.deliverables), i => resultCard(i.name, [i.description], i)),
+    resultGroup("Responsibilities", verified(scope.responsibilities), i => resultCard(i.person, [i.role_or_task], i))
+  );
+  content.append(metrics, grid);
+}
+
+function initDashboard() {
+  const button = document.getElementById("updateInsights");
+  const status = document.getElementById("dashboardStatus");
+  async function load(refresh) {
+    button.disabled = true;
+    showStatus(status, refresh ? "Updating insights…" : "Loading saved analysis…");
+    try {
+      const data = refresh
+        ? await request(projectPath("/insights/refresh"), { method: "POST" })
+        : await request(projectPath("/dashboard"));
+      renderDashboard(data);
+      showStatus(status, refresh ? "Insights updated." : "");
+    } catch (error) {
+      showStatus(status, error.message, true);
+      button.disabled = false;
+    }
+  }
+  button.addEventListener("click", () => load(true));
+  load(false);
+}
+
 renderShell();
 loadShellStatus();
 document.getElementById("checkHealthBtn").addEventListener("click", loadShellStatus);
@@ -897,3 +970,4 @@ if (pageName === "workspace") initWorkspace();
 if (pageName === "agents") initAgents();
 if (pageName === "documentation") initDocumentation();
 if (pageName === "health") initHealth();
+if (pageName === "dashboard") initDashboard();

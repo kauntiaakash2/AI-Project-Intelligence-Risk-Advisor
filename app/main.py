@@ -17,6 +17,7 @@ from app.agents.documentation_agent import DocumentationAgent
 from app.agents.health import score_project_health
 from app.agents.runner import run_agents
 from app.agents.schemas import DocumentationResult, ScopeResult
+from app.insights import dashboard
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
 
@@ -131,6 +132,11 @@ def delete_document(project_id: ProjectId, doc_id: str):
 @app.post("/projects/{project_id}/query")
 def query(project_id: ProjectId, body: QueryRequest):
     return {"query": body.query, "results": KnowledgeBase(project_id).retrieve(body.query, body.k)}
+
+
+@app.get("/projects/{project_id}/dashboard")
+def project_dashboard(project_id: ProjectId):
+    return dashboard(KnowledgeBase(project_id))
 
 
 @app.post("/projects/{project_id}/analyze")
