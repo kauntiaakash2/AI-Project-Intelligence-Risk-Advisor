@@ -26,3 +26,12 @@ The sample truth file maps the existing keyword key to source spans. The long pr
 Figures are isolated system plus user prompt estimates, rounded up from words × 1.4. Assistant question “Are we on track?” without history. A chained quote echo gave risk estimates of 1087 and 1942 respectively. Vector ties can vary across fresh indexes.
 
 Run python scripts/make_large_corpus.py then python scripts/eval_retrieval.py --corpus sample_docs_large --strategy legacy. For a live diagnostic use LLM_PROVIDER=groq GROQ_MODEL=openai/gpt-oss-120b python scripts/diagnose_quality.py --corpus sample_docs_large --live --yes --pause 65. Add --oracle to isolate extraction. Return the model, counts, per-section failures and server errors after removing private text.
+
+## Retrieval decision
+
+| Generated corpus | Model | Scope spans | Risk spans | Blocker spans | Documentation spans | Chunks above window |
+| --- | --- | --- | --- | --- | --- | --- |
+| Legacy | cached MiniLM + scripted recorder | 1/6 | 5/5 | 0/8 | 6/19 | 3/87 |
+| Hybrid | cached MiniLM + scripted recorder | 5/6 | 5/5 | 7/8 | 17/19 | 0/158 |
+
+The dense results justified enabling hybrid retrieval. Sample hybrid reached all expected spans and had 0/7 chunks above the window. The longest embedded inputs including headers were 138 tokens on sample and 149 on large. Use the existing 1200 word body budget as the full-context ceiling. Extreme indivisible CSV rows and very long filenames can still exceed the embedding window. Keep the dense floor disabled. With hash embeddings one generated risk was lost in a preliminary hybrid run. Do not infer a universal gain. When the best passages exceed the budget the selector reserves excerpts. More files than budget words cannot all be represented.

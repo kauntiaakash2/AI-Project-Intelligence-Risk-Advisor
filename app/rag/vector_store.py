@@ -56,6 +56,11 @@ class VectorStore:
             })
         return hits
 
+    def all_chunks(self):
+        data = self.col.get(include=["documents", "metadatas"])
+        return [dict(chunk_id=i, text=t, metadata=m) for i, t, m in
+                zip(data["ids"], data["documents"], data["metadatas"])]
+
     def list_documents(self) -> list[dict]:
         data = self.col.get(include=["metadatas"])
         docs: dict[str, dict] = {}
@@ -63,6 +68,7 @@ class VectorStore:
             d = docs.setdefault(md["doc_id"], {
                 "doc_id": md["doc_id"], "filename": md["filename"],
                 "source_type": md["source_type"], "chunks": 0,
+                "index_version": md.get("index_version", "legacy"),
                 # Documents indexed before upload tracking form the existing baseline.
                 "upload_kind": md.get("upload_kind", "initial"),
                 "uploaded_at": md.get("uploaded_at"),

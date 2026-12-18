@@ -83,6 +83,12 @@ Environment variables override local dotenv values. The following runtime defaul
 | GROQ_MODEL | openai/gpt-oss-120b | Selected Groq model |
 | GEMINI_API_KEY | empty | Optional provider credential |
 | GEMINI_MODEL | gemini-3.7-flash | Selected Gemini model |
+| QUERY_VERSION | hybrid | Use legacy for the original retrieval strategy |
+| FULL_CONTEXT_WORDS | 1200 | Configured via AGENT_FULL_CONTEXT_WORDS, bounded by context cap |
+| INDEX_VERSION | 2 | Chunk metadata revision |
+| LEXICAL | true | AGENT_LEXICAL enables BM25 |
+| MMR | true | AGENT_MMR diversifies passages |
+| SIMILARITY_FLOOR | -1 | AGENT_SIMILARITY_FLOOR, no dense cutoff by default |
 | AGENT_K_PER_QUERY | 3 | Hits per retrieval query |
 | AGENT_MAX_CONTEXT_WORDS | 1200 | Retrieved word budget |
 | INSIGHTS_AGENT_PAUSE_SECONDS | 0 | Template recommends 20 seconds between refresh agents |

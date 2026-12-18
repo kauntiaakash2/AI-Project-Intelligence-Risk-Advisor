@@ -12,6 +12,23 @@ from app.rag.embedder import get_embedder
 from app.rag.vector_store import VectorStore
 
 
+from app.rag.context import kind as document_kind, QUERY_VERSION
+
+
+def version(settings):
+    if settings.query_version != QUERY_VERSION:
+        return "legacy"
+    return (f"{settings.index_version}:{settings.chunk_max_words}:{settings.chunk_overlap_words}:"
+            f"{settings.embedding_backend}:{settings.embedding_model}")
+
+
+def embedding_text(text, metadata):
+    if metadata.get("index_version", "legacy") == "legacy":
+        return text
+    page = f" page {metadata['page_start']}" if "page_start" in metadata else ""
+    return f"{metadata['filename']} [{metadata['document_type']}]{page}\n{text}"
+
+
 class KnowledgeBase:
     def __init__(self, project_id: str):
         self.project_id = project_id
@@ -21,8 +38,13 @@ class KnowledgeBase:
                     batch: str | None = None) -> IngestResult:
         s = get_settings()
         doc = load_document(path, original_name)
-        chunks = chunk_document(doc, s.chunk_max_words, s.chunk_overlap_words)
-        embeddings = get_embedder().embed([c.text for c in chunks])
+        hybrid = s.query_version == QUERY_VERSION
+        limit = min(s.chunk_max_words, 72 if doc.source_type == "csv" else 96) if hybrid else s.chunk_max_words
+        overlap = min(s.chunk_overlap_words, limit // 6) if hybrid else s.chunk_overlap_words
+        chunks = chunk_document(doc, limit, overlap)
+        metadata = dict(index_version=version(s), document_type=document_kind(doc.filename, " ".join(
+            section.text for section in doc.sections[:8])))
+        embeddings = get_embedder().embed([embedding_text(c.text, {**c.metadata(), **metadata}) for c in chunks])
 
         documents = self.store.list_documents()
         older_versions = [
@@ -46,8 +68,11 @@ class KnowledgeBase:
         for existing in older_versions:
             self.store.delete_document(existing["doc_id"])
         self.store.delete_document(doc.doc_id)          # replace any older version
-        self.store.add_chunks(chunks, embeddings, upload)
+        self.store.add_chunks(chunks, embeddings, {**upload, **metadata})
         warnings = list(doc.metadata.get("warnings", []))
+        if any(d["index_version"] != version(s) and d["filename"] != doc.filename for d in documents):
+            warnings.append("Older index settings detected. Reindex this project with "
+                            f"python scripts/reindex.py --project {self.project_id} --yes")
         if older_versions:
             warnings.append(f"Replaced {len(older_versions)} older version(s) of {doc.filename}")
         return IngestResult(

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.agents.base import GROUNDING_RULES, _parse_json
 from app.agents.llm import AgentError, LLMClient
 from app.config import get_settings
+from app.rag.context import QUERY_VERSION, assistant_queries, compact, context, format_hits
 from app.rag.pipeline import KnowledgeBase
 
 
@@ -39,7 +40,11 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
                               if turn["role"] == "user"), "")
     search = f"{previous_question} {question}" if previous_question else question
     settings = get_settings()
-    hits = kb.retrieve(search, settings.agent_k_per_query)
+    chunks = None
+    if settings.query_version == QUERY_VERSION and hasattr(kb, "store"):
+        hits, chunks = context(kb, assistant_queries(search), settings.agent_k_per_query)
+    else:
+        hits = kb.retrieve(search, settings.agent_k_per_query)
     if not hits:
         return {"answer": "I couldn't find relevant uploaded documents for this question.",
                 "citations": [], "grounded": False}
@@ -48,10 +53,12 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
     word_count = 0
     for hit in hits:
         words = len(hit["text"].split())
-        if not kept or word_count + words <= settings.agent_max_context_words:
+        if chunks is not None or not kept or word_count + words <= settings.agent_max_context_words:
             kept.append(hit)
             word_count += words
 
+    status = bool(re.search(r"\b(status|track|progress|overdue|health)\b", search, re.I))
+    passages = format_hits(kept, chunks, status) if chunks is not None else _context(kept)
     conversation = "\n".join(f"{turn['role']}: {turn['content']}" for turn in history)
     prompt = (
         "Answer the latest question using ONLY the retrieved project document context. "
@@ -59,7 +66,7 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
         "answer it, say that the documents do not say. Return ONLY JSON in this shape: "
         '{"answer":"...","citations":[{"source":"filename","evidence":"exact quote"}]}. '
         "Cite each factual claim with a word-for-word quote from its source.\n\n"
-        f"Conversation history:\n{conversation}\n\nQuestion: {question}\n\nContext:\n{_context(kept)}"
+        f"Conversation history:\n{conversation}\n\nQuestion: {question}\n\nContext:\n{passages}"
     )
     for attempt in range(2):
         raw = llm.generate(GROUNDING_RULES, prompt)
@@ -76,7 +83,7 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
         quote = _norm(citation.evidence)
         if len(quote) < 8:
             continue
-        if any(hit["metadata"]["filename"] == citation.source and quote in _norm(hit["text"])
+        if any(hit["metadata"]["filename"] == citation.source and any(quote in _norm(t) for t in (hit["text"], compact(hit)))
                for hit in kept):
             verified.append({"source": citation.source, "evidence": citation.evidence})
     if not verified:

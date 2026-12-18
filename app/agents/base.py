@@ -12,6 +12,7 @@ from pydantic import BaseModel, ValidationError
 from app.agents.llm import AgentError, LLMClient
 from app.agents.schemas import EvidenceItem
 from app.config import get_settings
+from app.rag.context import QUERY_VERSION, QUERIES, context, format_hits, compact
 from app.rag.pipeline import KnowledgeBase
 
 GROUNDING_RULES = """You analyse project documents for a software team.
@@ -54,6 +55,10 @@ class BaseAgent:
 
     # ---- retrieval ----
     def gather_context(self) -> list[dict]:
+        self.chunks = None
+        if get_settings().query_version == QUERY_VERSION and hasattr(self.kb, "store"):
+            hits, self.chunks = context(self.kb, QUERIES[self.name], self.k)
+            return hits
         seen: dict[str, dict] = {}
         for q in self.queries:
             for hit in self.kb.retrieve(q, self.k):
@@ -99,7 +104,8 @@ class BaseAgent:
 
     # ---- verification ----
     def _verify(self, result: BaseModel, hits: list[dict]) -> None:
-        sources = [(h["metadata"]["filename"], _norm(h["text"])) for h in hits]
+        sources = [(h["metadata"]["filename"], _norm(text)) for h in hits
+                   for text in (h["text"], compact(h))]
         for value in result.__dict__.values():
             if not isinstance(value, list):
                 continue
@@ -116,7 +122,9 @@ class BaseAgent:
         if not hits:
             return self.result_model(not_found=["No documents have been indexed for this project."])
 
-        context = self.format_context(hits)
+        chunks = getattr(self, "chunks", None)
+        context = (format_hits(hits, chunks, self.name in ("risks", "blockers"), self.today)
+                   if chunks is not None else self.format_context(hits))
         prompt = self.build_prompt(context)
         error_note = ""
         for attempt in range(2):                       # one retry on bad JSON / schema mismatch
@@ -131,4 +139,6 @@ class BaseAgent:
             raise AgentError(f"{self.name}: model did not return valid JSON after retry.")
 
         self._verify(result, hits)
+        if chunks and (len(hits) < len(chunks) or any(h.get("partial") for h in hits)):
+            result.not_found.append(f"Partial coverage: {len(hits)} of {len(chunks)} chunks shown.")
         return result
