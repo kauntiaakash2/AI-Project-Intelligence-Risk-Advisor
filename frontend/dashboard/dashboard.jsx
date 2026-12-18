@@ -35,13 +35,13 @@ function Score({ label, value, detail, index }) {
 }
 
 // Reuse the portal's chart renderers, including their accessible text and tooltips.
-function Chart({ panel }) {
+function Chart({ panel, className = 'overview-chart' }) {
   const host = useRef(null);
   useLayoutEffect(() => {
     host.current.appendChild(panel);
     return () => panel.remove();
   }, [panel]);
-  return <div className="overview-chart" ref={host} />;
+  return <div className={className} ref={host} />;
 }
 
 function GettingStarted({ count }) {
@@ -83,7 +83,6 @@ function subscribeMotion(listener) {
 }
 
 function Dashboard({ scores, charts, count }) {
-  const reduced = useSyncExternalStore(subscribeMotion, () => motion.matches);
   const items = scores ? [
     ...scores.map((score, index) => ({
       id: score.label, content: <Score {...score} index={index} />
@@ -93,16 +92,23 @@ function Dashboard({ scores, charts, count }) {
     }))
   ] : setupItems(count);
 
+  return <PortalBento items={items} className={scores ? 'overview-board' : 'overview-setup'}
+    rowHeight={scores ? 174 : 232} />;
+}
+
+function PortalBento({ items, className, rowHeight, expandable = false }) {
+  const reduced = useSyncExternalStore(subscribeMotion, () => motion.matches);
   return <MagicBento key={String(reduced)} disableAnimations={reduced}
     style={{
+      ...(expandable && { gridAutoRows: 'minmax(' + rowHeight + 'px, auto)' }),
       '--mb-shadow': '0 8px 25px -18px #142e5c45',
       '--mb-muted': '#c4c6cf', '--mb-ink': '#fff',
       '--mb-surface': 'var(--panel-surface)',
       '--mb-pad': 'clamp(18px, 2.3vw, 22px)',
       '--mb-glow-alpha': .95, '--mb-spot-alpha': .1
     }}
-    className={scores ? 'overview-board' : 'overview-setup'}
-    items={items} columns={4} gap={12} radius={20} rowHeight={scores ? 174 : 232}
+    className={className} intro={!expandable}
+    items={items} columns={4} gap={12} radius={20} rowHeight={rowHeight}
     theme="dark" glowColor="#90b5ff" spotlightRadius={300} enableBorderGlow enableSpotlight
     clickEffect textAutoHide={false} />;
 }
@@ -110,5 +116,15 @@ function Dashboard({ scores, charts, count }) {
 window.mountDashboardBento = (host, props) => {
   const root = createRoot(host);
   root.render(<Dashboard {...props} />);
+  return () => root.unmount();
+};
+
+// Keep the report's original elements, including disclosure state and SVG handlers.
+window.mountHealthBento = (host, panels) => {
+  const root = createRoot(host);
+  const items = panels.map(({ panel, colSpan, rowSpan }) => ({
+    colSpan, rowSpan, content: <Chart panel={panel} className="health-card-content" />
+  }));
+  root.render(<PortalBento className="health-board" items={items} rowHeight={200} expandable />);
   return () => root.unmount();
 };

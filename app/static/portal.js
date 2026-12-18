@@ -601,11 +601,49 @@ function chartPanel(title, note, className = "") {
   return panel;
 }
 
+// Keep the readout over the existing heading so hovering never moves the plot.
+function chartInspector(panel) {
+  const header = node("div", "chart-header");
+  const detail = node("div", "chart-detail");
+  detail.setAttribute("role", "status");
+  header.append(...panel.children, detail);
+  panel.prepend(header);
+
+  let active;
+  function clear() {
+    active?.classList.remove("is-selected");
+    active = null;
+    panel.classList.remove("is-inspecting");
+    detail.replaceChildren();
+  }
+  return (element, title, description) => {
+    element.tabIndex = 0;
+    element.setAttribute("role", "img");
+    element.setAttribute("aria-label", title + ". " + description);
+    function show() {
+      if (active === element) return;
+      active?.classList.remove("is-selected");
+      active = element;
+      active.classList.add("is-selected");
+      panel.classList.add("is-inspecting");
+      detail.replaceChildren(node("strong", "", title), node("span", "", description));
+    }
+    element.addEventListener("pointerenter", show);
+    element.addEventListener("focus", show);
+    element.addEventListener("pointerleave", event => {
+      if (active === element && event.pointerType !== "touch") clear();
+    });
+    element.addEventListener("blur", () => { if (active === element) clear(); });
+    element.addEventListener("keydown", event => { if (event.key === "Escape") clear(); });
+  };
+}
+
 function workChart(blockers) {
-  const panel = chartPanel("Open work", "Verified blockers, decisions and assigned actions", "work-panel");
+  const panel = chartPanel("Open work", "Verified blockers, decisions and action items", "work-panel");
   const plot = node("div", "work-plot");
-  const counts = [blockers.blockers, blockers.pending_decisions, blockers.action_items]
-    .map(items => verified(items).length);
+  const inspect = chartInspector(panel);
+  const groups = [blockers.blockers, blockers.pending_decisions, blockers.action_items].map(verified);
+  const counts = groups.map(items => items.length);
   const max = Math.max(1, ...counts);
   ["Blockers", "Decisions", "Action items"].forEach((label, i) => {
     const column = node("div", "work-column");
@@ -613,6 +651,12 @@ function workChart(blockers) {
     bar.style.height = `${100 * counts[i] / max}%`;
     bar.appendChild(node("strong", "", counts[i]));
     column.append(bar, node("span", "", label));
+    const items = groups[i];
+    const assigned = items.filter(item => item.owner).length;
+    const detail = i === 2 ? assigned + " assigned · " + (items.length - assigned) + " unassigned"
+      : items[0]?.description;
+    inspect(column, label + " · " + items.length + " verified",
+      items.length ? detail || label : "No verified items");
     plot.appendChild(column);
   });
   panel.appendChild(plot);
@@ -635,7 +679,16 @@ function findingsMap({ scope, risks, blockers }) {
 
   // Give the largest group a column and split the remaining area proportionally.
   const map = node("div", "findings-map");
-  map.setAttribute("aria-hidden", "true");
+  const inspect = chartInspector(panel);
+  const levels = verified(risks.risks).map(item => riskLevel(item.severity));
+  const breakdown = {
+    Scope: ["Goals " + count(scope.goals), "Milestones " + count(scope.milestones),
+      "Deliverables " + count(scope.deliverables), "Responsibilities " + count(scope.responsibilities)],
+    Risks: ["high", "medium", "low"].map(level =>
+      levels.filter(value => value === level).length + " " + riskLabel(level).toLowerCase()),
+    "Open work": ["Blockers " + count(blockers.blockers), "Decisions " + count(blockers.pending_decisions),
+      "Actions " + count(blockers.action_items)],
+  };
   const rest = node("div", "findings-rest");
   rest.style.flex = total - groups[0].value;
   const legend = node("div", "findings-legend");
@@ -647,7 +700,8 @@ function findingsMap({ scope, risks, blockers }) {
     const tile = node("div", "findings-tile");
     tile.style.flex = value;
     tile.style.background = color;
-    tile.title = `${label} · ${value} of ${total}`;
+    tile.style.setProperty("--tile-glow", color);
+    inspect(tile, label + " · " + value + " of " + total + " verified", breakdown[label].join(" · "));
     tile.appendChild(node("strong", "", `${Math.round(100 * value / total)}%`));
     (index ? rest : map).appendChild(tile);
   });
@@ -957,43 +1011,124 @@ function healthRadar(dimensions) {
   });
   add("polygon", { class: "radar-target", points: shape(keys.map((key) => dimensions[key].target)) });
   add("polygon", { class: "radar-actual", points: shape(keys.map((key) => dimensions[key].score)) });
-  const showTooltip = (key, index) => {
-    const dimension = dimensions[key];
-    const gap = dimension.score - dimension.target;
-    const difference = gap < 0 ? `${Math.abs(gap)} points below target` :
-      gap > 0 ? `${gap} points above target` : "On target";
-    tooltip.replaceChildren(node("strong", "", labels[index]),
-      node("span", "", `Project ${dimension.score}/100`),
-      node("span", "", `Target ${dimension.target}/100`),
-      node("span", "radar-tooltip-gap", difference));
+  const series = ["score", "target"].map(type => ({
+    type,
+    points: keys.map((key, index) => {
+      const [x, y] = point(index, dimensions[key][type]).split(",").map(Number);
+      return { index, x, y, type };
+    }),
+  }));
+  tooltip.hidden = true;
+  tooltip.setAttribute("role", "tooltip");
+  let selected;
+  const hide = () => {
+    selected = null;
+    tooltip.hidden = true;
+    svg.querySelectorAll(".is-selected").forEach(el => el.classList.remove("is-selected"));
   };
-  // Keep the selected values below the plot so they never cover an axis label.
-  showTooltip(keys[0], 0);
-  const bindTooltip = (element, key, index, kind) => {
-    const dimension = dimensions[key];
-    element.setAttribute("tabindex", "0");
-    element.setAttribute("role", "img");
-    element.setAttribute("aria-label", `${labels[index]} ${kind}: project ${dimension.score} of 100, planning target ${dimension.target} of 100`);
-    element.addEventListener("mouseenter", () => showTooltip(key, index));
-    element.addEventListener("focus", () => showTooltip(key, index));
+  const show = (id, anchor, title, lines, indices, type) => {
+    const bounds = svg.getBoundingClientRect();
+    if (selected !== id) {
+      selected = id;
+      svg.querySelectorAll("[data-dimension]").forEach(el => {
+        const matches = indices.some(i => keys[i] === el.dataset.dimension);
+        el.classList.toggle("is-selected", matches && (!el.dataset.type || type === el.dataset.type));
+      });
+      tooltip.replaceChildren(node("strong", "", title), ...lines.map(line => node("span", "", line)));
+      tooltip.hidden = false;
+    }
+    const x = bounds.width * anchor.x / 360;
+    const y = bounds.height * anchor.y / 320;
+    const left = Math.max(0, Math.min(x - tooltip.offsetWidth / 2, bounds.width - tooltip.offsetWidth));
+    tooltip.style.left = left + "px";
+    tooltip.style.setProperty("--tip-x", (x - left) + "px");
+    const top = y - tooltip.offsetHeight - 14;
+    const header = document.querySelector(".portal-header");
+    const below = bounds.top + top < (header?.getBoundingClientRect().bottom || 0);
+    tooltip.classList.toggle("is-below", below);
+    tooltip.style.top = (below ? y + 14 : top) + "px";
   };
-  keys.forEach((key, index) => {
-    const [cx, cy] = point(index, dimensions[key].score).split(",");
-    add("circle", { class: "radar-point", cx, cy, r: "5" });
-  });
-  [[180, 31, "middle"], [346, 270, "end"], [14, 270, "start"]].forEach(([x, y, anchor], index) => {
-    const label = add("text", { class: "radar-label", x: String(x), y: String(y), "text-anchor": anchor });
-    label.textContent = labels[index];
-    bindTooltip(label, keys[index], index, "axis label");
-  });
-  keys.forEach((key, index) => {
-    ["target", "score"].forEach((type) => {
-      const value = type === "target" ? dimensions[key].target : dimensions[key].score;
-      const [cx, cy] = point(index, value).split(",");
-      const marker = add("circle", { class: `radar-hit radar-hit-${type}`, cx, cy, r: "14" });
-      bindTooltip(marker, key, index, type === "target" ? "target node" : "project score node");
+  const showPoint = (p, type = p.type) => {
+    const { score, target, weight } = dimensions[keys[p.index]];
+    const gap = score - target;
+    const difference = gap < 0 ? Math.abs(gap) + " points below target" :
+      gap > 0 ? gap + " points above target" : "On target";
+    const lines = type === "target"
+      ? ["Planning target " + target + "/100", "Project score " + score + "/100"]
+      : ["Project score " + score + "/100", "Target " + target + "/100"];
+    if (type === "score" && Number.isFinite(weight)) {
+      lines.push(Number((score * weight).toFixed(1)) + " weighted points");
+    }
+    show(type + p.index, p, labels[p.index], [...lines, difference], [p.index], type);
+  };
+
+  // Keep the interior interactive, even when a dimension has a zero score.
+  keys.forEach((key, i) => {
+    add("polygon", {
+      class: "radar-region", "data-axis": i, "aria-hidden": "true",
+      points: ["180,165", point((i + 1) % 3, -50), point(i, 100), point((i + 2) % 3, -50)].join(" "),
     });
   });
+  const bindFocus = (element, p, type) => {
+    const { score, target } = dimensions[keys[p.index]];
+    element.setAttribute("tabindex", "0");
+    element.setAttribute("role", "img");
+    element.setAttribute("aria-label", labels[p.index] + (type === "target" ? " planning target" : "") +
+      ": project " + score + " of 100, planning target " + target + " of 100");
+    element.addEventListener("focus", () => showPoint(p, type));
+    element.addEventListener("blur", hide);
+  };
+  for (const { type, points } of series) {
+    for (const p of points) {
+      const marker = add("circle", {
+        class: type === "score" ? "radar-point" : "radar-target-point",
+        "data-dimension": keys[p.index], "data-type": type, cx: p.x, cy: p.y, r: type === "score" ? 5 : 3,
+      });
+      bindFocus(marker, p, type);
+    }
+  }
+  [[180, 31, "middle"], [346, 270, "end"], [14, 270, "start"]].forEach(([x, y, anchor], index) => {
+    const label = add("text", { class: "radar-label", x, y, "text-anchor": anchor });
+    label.dataset.dimension = keys[index];
+    label.textContent = labels[index];
+    bindFocus(label, series[0].points[index], "axis");
+  });
+
+  // Resolve nearby points and lines geometrically so SVG paint order cannot hide a target.
+  const inspect = event => {
+    const cursor = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    const distance = p => Math.hypot(cursor.x - p.x, cursor.y - p.y);
+    const closest = series.flatMap(s => s.points).reduce((a, b) => distance(a) <= distance(b) ? a : b);
+    if (distance(closest) <= 12) return showPoint(closest);
+    let edge;
+    for (const { type, points } of series) {
+      points.forEach((a, index) => {
+        const b = points[(index + 1) % points.length];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const lengthSquared = dx * dx + dy * dy;
+        if (!lengthSquared) return;
+        const t = ((cursor.x - a.x) * dx + (cursor.y - a.y) * dy) / lengthSquared;
+        if (t < 0 || t > 1) return;
+        const anchor = { x: a.x + t * dx, y: a.y + t * dy };
+        const gap = distance(anchor);
+        if (gap <= 5 && (!edge || gap < edge.gap)) edge = { a, b, type, anchor, gap };
+      });
+    }
+    if (edge) {
+      const { a, b, type, anchor } = edge;
+      const indices = [a.index, b.index];
+      return show("edge-" + type + a.index, anchor, type === "score" ? "Project scores" : "Planning targets",
+        indices.map(i => labels[i] + " · " + dimensions[keys[i]][type] + "/100"), indices, type);
+    }
+    const index = event.target.classList.contains("radar-label")
+      ? keys.indexOf(event.target.dataset.dimension) : Number(event.target.dataset.axis);
+    if (series[0].points[index]) showPoint(series[0].points[index], "axis");
+    else hide();
+  };
+  svg.addEventListener("pointermove", inspect);
+  svg.addEventListener("pointerdown", inspect);
+  svg.addEventListener("pointerleave", hide);
+  svg.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
   wrapper.append(svg, tooltip);
   return wrapper;
 }
@@ -1201,8 +1336,38 @@ function documentBreakdown(data, container) {
   return evidence;
 }
 
+let unmountHealthBento;
+
 function renderHealthPage(data, container = document.getElementById("scoreHealthResults")) {
+  const report = document.createDocumentFragment();
+  buildHealthReport(data, report);
+  showHealthPanels(container, report);
+}
+
+function showHealthPanels(container, report) {
+  unmountHealthBento?.();
   container.replaceChildren();
+  if (!window.mountHealthBento) {
+    container.append(report);
+    return;
+  }
+
+  const panels = [];
+  const stats = report.querySelector(".health-stats");
+  for (const section of report.children) {
+    if (section.matches(".health-stats, .health-detail-grid")) {
+      const colSpan = section === stats ? 1 : 2;
+      for (const panel of section.children) panels.push({ panel, colSpan });
+    } else if (section.matches(".health-summary") && stats) {
+      panels.push({ panel: section, colSpan: 2, rowSpan: 2 });
+    } else {
+      panels.push({ panel: section, colSpan: 4 });
+    }
+  }
+  unmountHealthBento = window.mountHealthBento(container, panels);
+}
+
+function buildHealthReport(data, container) {
   if (data.score === null) {
     container.appendChild(node("div", "empty-state", data.method));
     documentBreakdown(data, container);
@@ -1211,7 +1376,7 @@ function renderHealthPage(data, container = document.getElementById("scoreHealth
   container.appendChild(healthSummary(data));
   const documents = documentBreakdown(data, container);
   const comparison = node("div", "health-detail-grid");
-  const radar = node("div", "panel radar-panel");
+  const radar = node("div", "panel portal-chart-panel radar-panel");
   radar.appendChild(node("h3", "", "Project health radar"));
   radar.appendChild(node("p", "chart-note", "Project score compared with profile targets"));
   radar.appendChild(healthRadar(data.dimensions));
@@ -1323,18 +1488,24 @@ function initHealth() {
       node("span", "", "Upload project documents, then calculate health. At least one scope section needs verified evidence."));
     preview.append(intro, meter, explanation);
     const results = document.getElementById("scoreHealthResults");
+    // Keep the preview visible while the inventory loads. A calculation can finish first.
     results.appendChild(preview);
+    function showPreview(inventory) {
+      if (!preview.isConnected) return;
+      const report = document.createDocumentFragment();
+      report.append(preview);
+      if (inventory) report.append(inventory);
+      showHealthPanels(results, report);
+    }
     request(projectPath("/documents")).then(documents => {
-      if (!preview.isConnected || !documents.length) return;
+      if (!documents.length) return showPreview();
       const chunks = documents.reduce((sum, doc) => sum + doc.chunks, 0);
       const inventory = chartPanel("Indexed documents",
         `${documents.length} files · ${chunks} searchable passages. Calculate health to see the findings for each file.`, "source-chart");
       const max = Math.max(...documents.map(doc => doc.chunks));
       documents.forEach(doc => inventory.appendChild(chartRow(doc.filename, doc.chunks, max, " passages")));
-      results.appendChild(inventory);
-    }).catch(() => {
-      if (preview.isConnected) results.appendChild(node("p", "chart-note", "Document inventory is unavailable."));
-    });
+      showPreview(inventory);
+    }, () => showPreview(node("p", "chart-note", "Document inventory is unavailable.")));
   }
   const button = document.getElementById("scoreHealthBtn");
   button.addEventListener("click", async () => {
