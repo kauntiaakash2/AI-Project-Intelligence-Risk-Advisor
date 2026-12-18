@@ -1,52 +1,159 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#08142f">
-  <title>AI Project Intelligence &amp; Risk Advisor</title>
-  <link rel="icon" type="image/png" href="assets/logo.png">
-  <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-  <div class="hero-shell" id="top">
-    <header class="topbar container">
-      <a class="brand" href="#top" aria-label="Project Intelligence home">
-        <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-        <span class="brand-title">project intelligence<span class="brand-dot">.</span></span>
-      </a>
-      <nav class="primary-nav" aria-label="Main navigation">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#040714" />
+    <title>AI Project Intelligence &amp; Risk Advisor</title>
+    <link rel="icon" href="/assets/logo.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/landing.css" />
+    <link rel="stylesheet" href="/assets/profile.css" />
+    <script src="/assets/profile.js" defer></script>
+    <script src="/site.js" defer></script>
+    <script src="/landing.js" defer></script>
+    <script src="/assets/scroll.js" defer></script>
+    <script src="/assistant-widget.js" defer></script>
+  </head>
+  <body class="site">
+    <header id="masthead"></header>
+    <main>
+      <div class="journey">
+        <div class="stage" aria-hidden="true">
+          <div class="sky"></div>
+          <div class="tablet">
+            <img
+              class="screen"
+              width="2664"
+              height="1696"
+              src="assets/site/horizon.png"
+              alt=""
+              fetchpriority="high"
+            />
+            <img class="hand left" src="assets/site/left.png" alt="" />
+            <img class="hand right" src="assets/site/right.png" alt="" />
+          </div>
+        </div>
+        <section class="pitch">
+          <h1>Spot delivery risks<br />before deadlines slip.</h1>
+          <a class="action" href="dashboard.html">Open Dashboard</a>
+          <p>
+            Turn project files into a clear picture of scope,<br />
+            delivery risks and what needs attention next.
+          </p>
+        </section>
+        <section class="report" id="preview">
+          <h2>Your project at a glance</h2>
+          <p>
+            See what shapes your health score and which tasks still need an owner. Select the sample dashboard
+            to take a closer look.
+          </p>
+          <div class="display">
+            <button class="shot" data-shot="dashboard">
+              <img
+                src="assets/site/dashboard.png"
+                alt="Enlarge sample dashboard with health scores and open work"
+              />
+            </button>
+            <article>
+              <img src="assets/site/5.svg" alt="" />
+              <h3>Project health</h3>
+              <p>Compare scope, timeline and blockers side by side.</p>
+            </article>
+            <article>
+              <img src="assets/site/6.svg" alt="" />
+              <h3>Verified findings</h3>
+              <p>See how many findings match quotes in your files.</p>
+            </article>
+            <article>
+              <img src="assets/site/8.svg" alt="" />
+              <h3>Open work</h3>
+              <p>Check pending decisions and outstanding actions.</p>
+            </article>
+          </div>
+        </section>
+      </div>
+      <section class="wrap center" id="features">
+        <small>Features</small>
+        <h2>From files to findings</h2>
+        <p>Explore the steps in a project review. Select a screen to enlarge it.</p>
+        <div class="tour">
+          <div>
+            <div class="choices" aria-label="Project screens">
+              <button aria-pressed="true">Workspace<sup>(01)</sup></button>
+              <button aria-pressed="false">Agents<sup>(02)</sup></button>
+              <button aria-pressed="false">Health<sup>(03)</sup></button>
+            </div>
+            <p id="explain">Bring plans, meeting notes and task lists into one searchable workspace.</p>
+            <a class="action" id="destination" href="workspace.html">Open workspace</a>
+          </div>
+          <div class="film">
+            <video muted playsinline loop preload="none" src="assets/site/light.mp4"></video>
+            <button class="shot" data-shot="workspace">
+              <img loading="lazy" src="assets/site/workspace.png" alt="Enlarge workspace preview" />
+            </button>
+            <span
+              ><img src="assets/site/5.svg" alt="" /><span id="caption" aria-live="polite"
+                >Index up to 20 MB per file across five formats.</span
+              ></span
+            >
+          </div>
+        </div>
+      </section>
+      <section class="wrap story">
+        <small>The problem</small>
+        <p>
+          The launch date is in the proposal. A new dependency is buried in meeting notes. The task list still
+          shows the old deadline.
+        </p>
+        <p>
+          Project Intelligence brings those files together so you can check the evidence, flag the risk and
+          decide who needs to act.
+        </p>
+      </section>
+      <section class="wrap aura" id="analysis">
+        <small>Analysis</small>
+        <div class="split">
+          <h2>Three agents, one<br />project review</h2>
+          <p>
+            Run all three together or focus on one question. Follow each finding back to the document it came
+            from.
+          </p>
+        </div>
+        <div class="tiles">
+          <a href="agents.html"
+            ><img src="assets/site/10.svg" alt="" />
+            <h3>Scope &amp; deliverables</h3>
+            <p>What did we promise? Review goals, milestones and expected deliverables.</p></a
+          >
+          <a href="agents.html"
+            ><img src="assets/site/11.svg" alt="" />
+            <h3>Delivery risks</h3>
+            <p>What might slip? Compare risks by severity and review the forecast.</p></a
+          >
+          <a href="agents.html"
+            ><img src="assets/site/12.svg" alt="" />
+            <h3>Blockers &amp; actions</h3>
+            <p>What’s holding us up? Find open decisions, action items and owners.</p></a
+          >
+        </div>
+      </section>
+      <section id="creator" class="wrap center aura">
+        <h2>Meet the developer</h2>
+        <div id="developer-profile"></div>
+      </section>
+      <section id="numbers" class="wrap aura"></section>
+      <section id="faq" class="wrap"></section>
+      <section id="start" class="wrap center"></section>
+    </main>
+    <footer class="wrap">
+      <nav class="primary-nav" aria-label="Project tools">
+        <a href="dashboard.html">Dashboard</a>
         <a href="workspace.html">Workspace</a>
         <a href="agents.html">Agents</a>
         <a href="documentation.html">Generate</a>
         <a href="health.html">Health</a>
-        <a href="dashboard.html">Dashboard</a>
       </nav>
-      <a class="nav-cta" href="workspace.html">Open workspace <span aria-hidden="true">↗</span></a>
-    </header>
-
-    <div class="hero-bars hero-bars-left" aria-hidden="true"></div>
-    <div class="hero-bars hero-bars-right" aria-hidden="true"></div>
-    <div class="hero-content container">
-      <span class="hero-kicker"><span class="pulse-dot"></span> PROJECT INTELLIGENCE, GROUNDED IN YOUR FILES</span>
-      <h1>See the whole project.<br><em>Before it slips.</em></h1>
-      <p>Bring your plans, updates and decisions together. Four focused agents turn scattered project documents into a clear view of what matters next.</p>
-      <div class="hero-actions">
-        <a class="btn btn-light" href="workspace.html">Start with a project <span aria-hidden="true">↗</span></a>
-        <a class="btn btn-hero-outline" href="agents.html">Meet the agents</a>
-      </div>
-    </div>
-
-    <div class="hero-console container">
-      <div class="console-mark" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-      <div class="console-copy">
-        <strong>Insights with a source.</strong>
-        <span>Every insight can be traced to an uploaded document.</span>
-      </div>
-    </div>
-  </div>
-
-  <footer class="site-footer"><div class="container footer-inner"><div><span class="footer-mark">✳</span><strong>project intelligence.</strong><p>Project intelligence, grounded in what your team actually wrote.</p></div><a href="#top">Back to top ↑</a></div></footer>
-  <script src="assistant-widget.js" defer></script>
-</body>
+    </footer>
+  </body>
 </html>

@@ -86,7 +86,8 @@ def update_llm_settings(body: LLMSettingsUpdate):
 
 
 @app.post("/projects/{project_id}/documents")
-async def upload_document(project_id: ProjectId, file: UploadFile = File(...)):
+async def upload_document(project_id: ProjectId, file: UploadFile = File(...),
+                          batch: uuid.UUID | None = None):
     ext = Path(file.filename or "").suffix.lower()
     if ext not in SUPPORTED_EXTENSIONS:
         raise HTTPException(400, f"Unsupported file type '{ext}'. Allowed: {sorted(SUPPORTED_EXTENSIONS)}")
@@ -111,7 +112,8 @@ async def upload_document(project_id: ProjectId, file: UploadFile = File(...)):
         raise HTTPException(413, f"File exceeds {max_upload_mb} MB upload limit.")
 
     try:
-        result = KnowledgeBase(project_id).ingest_file(saved, original_name=file.filename)
+        result = KnowledgeBase(project_id).ingest_file(
+            saved, original_name=file.filename, batch=str(batch) if batch else None)
     except IngestionError as exc:
         saved.unlink(missing_ok=True)
         raise HTTPException(422, str(exc))
@@ -139,8 +141,9 @@ def project_dashboard(project_id: ProjectId):
     return dashboard(KnowledgeBase(project_id))
 
 
-def _full_analysis(kb, llm, *, refresh=False):
-    documents = kb.documents()
+def _full_analysis(kb, llm, *, refresh=False, documents=None):
+    if documents is None:
+        documents = kb.documents()
     if refresh and not documents:
         raise HTTPException(400, "Upload documents before updating insights.")
     options = {"pause": get_settings().insights_agent_pause_seconds} if refresh else {}
@@ -196,10 +199,12 @@ def project_health_score(project_id: ProjectId, industry: str = "auto"):
     kb = KnowledgeBase(project_id)
     if industry not in {"auto", "general", "software", "education", "healthcare", "finance", "commerce"}:
         raise HTTPException(400, f"Unknown industry '{industry}'.")
-    if not kb.documents():
-        return score_project_health({}, industry=industry)
+    documents = kb.documents()
     try:
-        return score_project_health(_full_analysis(kb, get_llm()), industry=industry)
+        # Keep the document breakdown and the score tied to the same analysis.
+        analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
+        return {**score_project_health(analysis, industry=industry),
+                "documents": documents, "analysis": analysis}
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))
     except AgentError as exc:

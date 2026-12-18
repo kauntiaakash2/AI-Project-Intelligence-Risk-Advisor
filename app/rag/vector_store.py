@@ -30,14 +30,15 @@ class VectorStore:
             name=_collection_name(project_id), metadata={"hnsw:space": "cosine"}
         )
 
-    def add_chunks(self, chunks: list[Chunk], embeddings: list[list[float]]) -> None:
+    def add_chunks(self, chunks: list[Chunk], embeddings: list[list[float]],
+                   upload: dict | None = None) -> None:
         if not chunks:
             return
         self.col.upsert(                      # upsert => re-uploading a file is safe
             ids=[c.chunk_id for c in chunks],
             documents=[c.text for c in chunks],
             embeddings=embeddings,
-            metadatas=[c.metadata() for c in chunks],
+            metadatas=[{**c.metadata(), **(upload or {})} for c in chunks],
         )
 
     def query(self, embedding: list[float], k: int = 5) -> list[dict]:
@@ -62,6 +63,10 @@ class VectorStore:
             d = docs.setdefault(md["doc_id"], {
                 "doc_id": md["doc_id"], "filename": md["filename"],
                 "source_type": md["source_type"], "chunks": 0,
+                # Documents indexed before upload tracking form the existing baseline.
+                "upload_kind": md.get("upload_kind", "initial"),
+                "uploaded_at": md.get("uploaded_at"),
+                "upload_batch": md.get("upload_batch"),
             })
             d["chunks"] += 1
         return sorted(docs.values(), key=lambda d: d["filename"])

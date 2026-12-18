@@ -1,6 +1,7 @@
 """KnowledgeBase: the one object the API, CLI and (in Milestone 2) agents talk to."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import get_settings
@@ -16,20 +17,36 @@ class KnowledgeBase:
         self.project_id = project_id
         self.store = VectorStore(project_id)
 
-    def ingest_file(self, path: str | Path, original_name: str | None = None) -> IngestResult:
+    def ingest_file(self, path: str | Path, original_name: str | None = None,
+                    batch: str | None = None) -> IngestResult:
         s = get_settings()
         doc = load_document(path, original_name)
         chunks = chunk_document(doc, s.chunk_max_words, s.chunk_overlap_words)
         embeddings = get_embedder().embed([c.text for c in chunks])
 
+        documents = self.store.list_documents()
         older_versions = [
-            existing for existing in self.store.list_documents()
+            existing for existing in documents
             if existing["filename"] == doc.filename and existing["doc_id"] != doc.doc_id
         ]
+        # A multi-file picker selection arrives as separate requests with one batch ID.
+        same = next((d for d in documents if d["doc_id"] == doc.doc_id
+                     and d["filename"] == doc.filename), None)
+        if same:
+            upload = {key: same[key] for key in ("upload_kind", "uploaded_at", "upload_batch")
+                      if same.get(key)}
+        else:
+            first_batch = not documents or (batch and any(
+                d["upload_kind"] == "initial" and d.get("upload_batch") == batch for d in documents))
+            kind = "initial" if first_batch else "added"
+            upload = {"upload_kind": "updated" if older_versions else kind,
+                      "uploaded_at": datetime.now(timezone.utc).isoformat()}
+            if batch:
+                upload["upload_batch"] = batch
         for existing in older_versions:
             self.store.delete_document(existing["doc_id"])
         self.store.delete_document(doc.doc_id)          # replace any older version
-        self.store.add_chunks(chunks, embeddings)
+        self.store.add_chunks(chunks, embeddings, upload)
         warnings = list(doc.metadata.get("warnings", []))
         if older_versions:
             warnings.append(f"Replaced {len(older_versions)} older version(s) of {doc.filename}")

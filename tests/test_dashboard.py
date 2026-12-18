@@ -14,10 +14,23 @@ def test_empty_dashboard_and_navigation(monkeypatch):
     data = client.get(url).json()
     assert data["analysis"] is None and data["health"] is None
     assert not data["stale"] and data["document_count"] == 0
-    assert 'href="dashboard.html"' in client.get("/").text
-    assert 'data-page="dashboard"' in client.get("/dashboard.html").text
+    landing = client.get("/").text
+    page = client.get("/dashboard.html").text
+    assert 'data-page="dashboard"' in page
+    assert page.index('src="assets/dashboard.js"') < page.index('src="portal.js"')
+    assert 'href="assets/dashboard.css"' in page
+    assert "mountDashboardBento" in client.get("/assets/dashboard.js").text
+    assert ".magic-bento" in client.get("/assets/dashboard.css").text
     js = client.get("/portal.js").text
-    assert 'data-nav="dashboard"' in js
+    for source in (landing, js):
+        nav = source.split('<nav class="primary-nav"', 1)[1].split("</nav>", 1)[0]
+        assert nav.split('href="', 1)[1].startswith('dashboard.html"')
+    dashboard = js.split("function renderDashboard", 1)[1].split("function initDashboard", 1)[0]
+    assert dashboard.count("resultGroup(") == 2
+    assert 'resultGroup("Top risks"' in dashboard and 'resultGroup("Actions"' in dashboard
+    assert "findingsMap(data.analysis)" in dashboard and "workChart(blockers)" in dashboard
+    for label in ("Overall health", "Scope clarity", "Timeline health", "Blocker health"):
+        assert label in dashboard
     assert "innerHTML" not in js.split("function renderDashboard")[1]
 
 

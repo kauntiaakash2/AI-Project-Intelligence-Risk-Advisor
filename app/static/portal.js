@@ -1,8 +1,6 @@
 // Dedicated workflow pages share one project context and one navigation shell.
 const pageName = document.body.dataset.page;
-const projectPattern = /^[A-Za-z0-9_-]{1,50}$/;
-const savedProject = localStorage.getItem("advisor.projectId") || "demo";
-let projectId = projectPattern.test(savedProject) ? savedProject : "demo";
+const projectId = "northstar";
 const analysisAgents = ["scope", "risks", "blockers"];
 
 function node(tag, className, value) {
@@ -49,68 +47,193 @@ function riskLabel(level) {
   return level === "medium" ? "Moderate" : level[0].toUpperCase() + level.slice(1);
 }
 
+// Matching point counts let CSS interpolate each silhouette on hover and focus.
+function agentArt(agent) {
+  if (pageName !== "agents") return "";
+  const { lobes, phase, resting, expanded, symbol } = {
+    scope: { lobes: 7, phase: 0, resting: [76, 29], expanded: [87, 14], symbol: "M-14 0l9 9 19-19" },
+    risks: { lobes: 5, phase: 0.6 - Math.PI / 2, resting: [77, 26], expanded: [81, 14], symbol: "M0-15V2 M0 14v1" },
+    blockers: { lobes: 4, phase: 0.55, resting: [76, 28], expanded: [83, 15], symbol: "M-14 0H14 M2-12L14 0 2 12" },
+  }[agent];
+
+  function outline(radius, amplitude) {
+    const points = Array.from({ length: 64 }, (_, i) => {
+      const angle = i * Math.PI / 32 - Math.PI / 2;
+      const r = radius + amplitude * Math.cos(lobes * angle + phase);
+      const x = 150 + 1.19 * r * Math.cos(angle);
+      const y = 121 + 0.93 * r * Math.sin(angle);
+      return `${x.toFixed(2)} ${y.toFixed(2)}`;
+    });
+    return `M${points.join(" L")} Z`;
+  }
+
+  return `<div class="agent-visual" aria-hidden="true">
+    <svg viewBox="0 0 300 242" fill="var(--shape)">
+      <path class="agent-shape" d="${outline(...resting)}"
+        style="--expanded: path('${outline(...expanded)}')"/>
+      <circle cx="97" cy="162" r="10" fill="var(--detail)"/>
+      <g transform="translate(184 96)" stroke="var(--detail)" fill="none">
+        <g class="agent-symbol">
+          <circle r="33" fill="var(--shape)" stroke-width="10"/>
+          <path d="${symbol}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </g>
+    </svg>
+  </div>`;
+}
+
+// Shared button UI for Direct Download and the portal's asynchronous actions.
+function actionButton(id, label, icon) {
+  const paths = {
+    download: "M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
+    run: "M6 4v16l14-8z",
+    generate: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-10L14 3v6h6M12 12v6m-3-3h6",
+    health: "M2 12h5l3-9 4 18 3-9h5",
+    refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
+  };
+  const attributes = icon === "download" ? `data-draft="${id}"` : `id="${id}"`;
+  return `<button type="button" class="btn direct-action" ${attributes} ${id === "updateInsights" ? "disabled" : ""}>
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[icon]}"/></svg>
+    ${label}</button>`;
+}
+
 function htmlForPage() {
   const page = {
     dashboard: `
-      <section class="portal-intro"><span class="section-index">05 / DASHBOARD</span>
+      <section class="portal-intro"><span class="section-index">01 / DASHBOARD</span>
         <h1>Project overview</h1><p id="dashboardSummary"></p>
-        <button class="btn btn-dark" id="updateInsights" type="button" disabled>Update insights</button>
+        ${actionButton("updateInsights", "Update insights", "refresh")}
         <p id="dashboardStatus" role="status"></p>
       </section>
       <div id="dashboardResults"></div>`,
     workspace: `
-      <section class="portal-intro"><span class="section-index">01 / WORKSPACE</span><h1>Start with the project.</h1><p>Give this work a project ID, then gather the files your team already has.</p></section>
-      <section class="panel portal-project-panel"><form id="projectForm" class="portal-project-form"><div><label for="projectIdInput">PROJECT ID</label><input id="projectIdInput" type="text" maxlength="50" pattern="[A-Za-z0-9_-]{1,50}" required></div><button type="submit" class="btn btn-dark">Load project ↗</button></form><p>Use 1–50 letters, digits, underscores or hyphens. Documents and results stay with this ID.</p></section>
-      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE KNOWLEDGE BASE</span><h2>Bring your documents together.</h2></div><p>PDF, DOCX, CSV, TXT and Markdown · up to 20 MB each.</p></div><div class="workspace-grid"><div class="panel upload-panel"><div class="panel-header"><div><h3>Upload project files</h3><p>Every file is indexed under the selected project.</p></div></div><div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Upload project documents"><input id="fileInput" type="file" accept=".pdf,.docx,.csv,.txt,.md" multiple hidden><div class="dropzone-symbol" aria-hidden="true">＋</div><strong>Drop project files here</strong><span>or choose them from your device</span><button id="browseFilesBtn" type="button" class="btn btn-dark btn-sm">Choose files</button></div><ul id="uploadStatusList" class="upload-log" aria-live="polite"></ul></div><div class="panel documents-panel"><div class="panel-header"><div><h3>Indexed knowledge</h3><p>Ready for analysis, health and conversation.</p></div><button id="refreshDocsBtn" type="button" class="text-button">Refresh ↗</button></div><div class="doc-count-line"><span id="docCountBadge">0</span><span>documents in this project</span></div><div id="documentsContainer" class="documents-list"></div></div></div></section>
+      <section class="portal-intro"><span class="section-index">02 / WORKSPACE</span><h1>North Star</h1><p>Add meeting notes, progress updates and project files. Each upload becomes searchable automatically.</p></section>
+      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE KNOWLEDGE BASE</span><h2>Bring your documents together.</h2></div><p>PDF, DOCX, CSV, TXT and Markdown · up to 20 MB each.</p></div><div class="workspace-grid"><div class="panel upload-panel"><div class="panel-header"><div><h3>Upload project files</h3><p>Every file is indexed in North Star.</p></div></div><div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Upload project documents"><input id="fileInput" type="file" accept=".pdf,.docx,.csv,.txt,.md" multiple hidden><div class="dropzone-symbol" aria-hidden="true">＋</div><strong>Drop project files here</strong><span>or choose them from your device</span><button id="browseFilesBtn" type="button" class="btn btn-dark btn-sm">Choose files</button></div><ul id="uploadStatusList" class="upload-log" aria-live="polite"></ul></div><div class="panel documents-panel"><div class="panel-header"><div><h3>Indexed knowledge</h3><p>Ready for analysis, health and conversation.</p></div><button id="refreshDocsBtn" type="button" class="text-button">Refresh ↗</button></div><div class="doc-count-line"><span id="docCountBadge">0</span><span>documents in this project</span></div><div id="documentsContainer" aria-live="polite"></div></div></div></section>
       <section id="model-settings" class="portal-section panel settings-section"><div class="panel-header"><div><h2>Model settings</h2><p>Choose the provider and model used by the agents.</p></div><span id="settingsKeyStatus" class="status-pill status-idle">Checking...</span></div><form id="settingsForm" class="llm-form"><div class="llm-form-grid"><div class="llm-field"><label for="settingsProvider">Provider</label><select id="settingsProvider"><option value="groq">Groq</option><option value="gemini">Gemini</option></select></div><div class="llm-field"><label for="settingsModel">Model</label><input id="settingsModel" type="text" list="settingsModelOptions" required><datalist id="settingsModelOptions"></datalist></div><div class="llm-field llm-field-wide"><label for="settingsApiKey">API key</label><div class="llm-key-input-row"><input id="settingsApiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the existing key"><button id="toggleKeyVisibilityBtn" type="button" class="btn btn-outline btn-sm">Show</button></div></div></div><p id="settingsStorage" class="llm-storage-hint"></p><div class="llm-form-actions"><button type="submit" class="btn btn-dark btn-sm">Save model settings</button><span id="settingsStatus" class="status-inline" aria-live="polite"></span></div></form></section>
       <div class="portal-next"><span>FILES READY?</span><a class="btn btn-dark" href="agents.html">Meet the analysis agents ↗</a></div>`,
     agents: `
-      <section class="portal-intro"><span class="section-index">02 / ANALYSIS AGENTS</span><h1>Three ways to see ahead.</h1><p>Run the agents together or focus on one question. Their findings carry document evidence.</p><button id="runAllAgentsBtn" type="button" class="btn btn-dark">Run all three agents ↗</button></section>
+      <section class="portal-intro"><span class="section-index">03 / ANALYSIS AGENTS</span><h1>Review your project</h1><p>Run the agents together or focus on one question. Their findings carry document evidence.</p>${actionButton("runAllAgentsBtn", "Run all three agents", "run")}</section>
       <div id="agentsStatusBanner" class="status-banner" role="status" aria-live="polite" hidden></div>
       <section class="portal-agent-grid">
-        <article class="agent-card agent-card-scope"><div class="agent-card-top"><span class="agent-number">01 / SCOPE</span><span id="agentStatusScope" class="status-pill status-idle">Idle</span></div><div class="agent-visual timeline-visual" aria-hidden="true"><div class="timeline-line"><i></i><i></i><i></i><i></i></div><span>GOAL</span><span>DELIVERY</span></div><h3>Scope &amp; deliverables</h3><p>Goals, milestones, owners and what done looks like.</p><div class="agent-readout"><strong id="scopeMiniCount">—</strong><span>verified milestones</span></div><button type="button" class="agent-run-btn" data-agent="scope">Run scope agent ↗</button></article>
-        <article class="agent-card agent-card-risks"><div class="agent-card-top"><span class="agent-number">02 / RISK</span><span id="agentStatusRisks" class="status-pill status-idle">Idle</span></div><div class="agent-visual risk-visual" aria-hidden="true"><span class="risk-axis">IMPACT</span><div class="risk-matrix"><i></i><i></i><i></i><i></i><i></i></div><span class="risk-axis-bottom">LIKELIHOOD →</span></div><h3>Risk &amp; forecast</h3><p>Delivery threats and their stated severity.</p><div class="agent-readout"><strong id="riskMiniCount">—</strong><span>verified risks</span></div><button type="button" class="agent-run-btn" data-agent="risks">Run risk agent ↗</button></article>
-        <article class="agent-card agent-card-blockers"><div class="agent-card-top"><span class="agent-number">03 / BLOCKERS</span><span id="agentStatusBlockers" class="status-pill status-idle">Idle</span></div><div class="agent-visual flow-visual" aria-hidden="true"><span>PLAN</span><i></i><span class="flow-alert">!</span><i></i><span>DONE</span></div><h3>Blockers &amp; actions</h3><p>Unresolved decisions, stalled work and the next owner action.</p><div class="agent-readout"><strong id="blockerMiniCount">—</strong><span>verified blockers</span></div><button type="button" class="agent-run-btn" data-agent="blockers">Run blocker agent ↗</button></article>
+        <article class="agent-card agent-card-scope">
+          <div class="agent-card-top"><span class="agent-number">01 / SCOPE</span><span id="agentStatusScope" class="status-pill status-idle">Idle</span></div>
+          ${agentArt("scope")}
+          <h3>Scope &amp; deliverables</h3>
+          <p>Goals, milestones, owners and what done looks like.</p>
+          <div class="agent-readout"><strong id="scopeMiniCount">—</strong><span>verified milestones</span></div>
+          <button type="button" class="agent-run-btn" data-agent="scope">Run scope agent <span aria-hidden="true">↗</span></button>
+        </article>
+        <article class="agent-card agent-card-risks">
+          <div class="agent-card-top"><span class="agent-number">02 / RISK</span><span id="agentStatusRisks" class="status-pill status-idle">Idle</span></div>
+          ${agentArt("risks")}
+          <h3>Risk &amp; forecast</h3>
+          <p>Delivery threats and their stated severity.</p>
+          <div class="agent-readout"><strong id="riskMiniCount">—</strong><span>verified risks</span></div>
+          <button type="button" class="agent-run-btn" data-agent="risks">Run risk agent <span aria-hidden="true">↗</span></button>
+        </article>
+        <article class="agent-card agent-card-blockers">
+          <div class="agent-card-top"><span class="agent-number">03 / BLOCKERS</span><span id="agentStatusBlockers" class="status-pill status-idle">Idle</span></div>
+          ${agentArt("blockers")}
+          <h3>Blockers &amp; actions</h3>
+          <p>Unresolved decisions, stalled work and the next owner action.</p>
+          <div class="agent-readout"><strong id="blockerMiniCount">—</strong><span>verified blockers</span></div>
+          <button type="button" class="agent-run-btn" data-agent="blockers">Run blocker agent <span aria-hidden="true">↗</span></button>
+        </article>
       </section>
-      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE SIGNAL</span><h2>What the agents found.</h2></div><p>These charts update from the verified findings in this project.</p></div><div id="agentVisualization" class="portal-visualization"></div></section>
-      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE FINDINGS</span><h2>Read the source-backed details.</h2></div><p>Open an agent’s findings to review every returned item and its evidence.</p></div><div id="agentFindings" class="portal-results"></div></section>
+      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE SIGNAL</span><h2>Verified findings</h2></div><p>These charts update from the verified findings in this project.</p></div><div id="agentVisualization" class="portal-visualization"></div></section>
+      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE FINDINGS</span><h2>Evidence by agent</h2></div><p>Open an agent’s findings to review every returned item and its evidence.</p></div><div id="agentFindings" class="portal-results"></div></section>
       <div class="portal-next"><span>READY TO GO DEEPER?</span><a class="btn btn-dark" href="documentation.html">Generate project documents ↗</a></div>`,
     documentation: `
-      <section class="portal-intro"><span class="section-index">03 / DOCUMENT GENERATION</span><h1>Turn findings into working drafts.</h1><p>Create user stories, a risk register and action items grounded in uploaded files.</p><button id="generateDocsBtn" type="button" class="btn btn-dark">Generate documents ↗</button></section>
-      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE DRAFTS</span><h2>Review before you use.</h2></div><p>Each item shows its source and whether the evidence quote was verified.</p></div><div id="generatedDocsStatus" class="status-inline" aria-live="polite"></div><div id="downloadDrafts" class="draft-downloads" hidden><button type="button" class="btn btn-outline btn-sm" data-draft="user_stories">Download user stories ↓</button><button type="button" class="btn btn-outline btn-sm" data-draft="risk_register">Download risk register ↓</button><button type="button" class="btn btn-outline btn-sm" data-draft="action_items">Download action items ↓</button></div><div id="generatedDocsResults" class="portal-results"></div></section>`,
+      <section class="portal-intro"><span class="section-index">04 / DOCUMENT GENERATION</span><h1>Generate project drafts</h1><p>Create user stories, a risk register and action items grounded in uploaded files.</p>${actionButton("generateDocsBtn", "Generate documents", "generate")}</section>
+      <section class="portal-section"><div class="section-heading"><div><span class="section-index">REVIEW</span><h2>Document drafts</h2></div><p>Each item shows its source and whether the evidence quote was verified.</p></div><div id="generatedDocsStatus" class="status-inline" aria-live="polite"></div><div id="downloadDrafts" class="draft-downloads" hidden>
+        ${actionButton("user_stories", "Download user stories", "download")}
+        ${actionButton("risk_register", "Download risk register", "download")}
+        ${actionButton("action_items", "Download action items", "download")}</div><div id="generatedDocsResults" class="portal-results"></div></section>`,
     health: `
-      <section class="portal-intro"><span class="section-index">04 / PROJECT HEALTH</span><h1>A score you can take apart.</h1><p>Compare Scope Clarity, Timeline Health and Blocker Health with a planning profile, then inspect the evidence behind every number.</p></section>
-      <section class="portal-section"><div class="health-controls"><div><label for="industrySelect">Industry profile</label><select id="industrySelect"><option value="auto">Detect from project evidence</option><option value="general">General project</option><option value="software">Software product</option><option value="education">Education</option><option value="healthcare">Healthcare</option><option value="finance">Financial services</option><option value="commerce">Commerce</option></select></div><button id="scoreHealthBtn" type="button" class="btn btn-dark">Calculate project health ↗</button></div><div id="scoreHealthStatus" class="status-inline" aria-live="polite"></div><div id="scoreHealthResults" class="health-results"></div></section>`,
+      <section class="portal-intro"><span class="section-index">05 / PROJECT HEALTH</span><h1>Project health</h1><p>Compare Scope Clarity, Timeline Health and Blocker Health with a planning profile, then inspect the evidence behind every number.</p></section>
+      <section class="portal-section"><div class="health-controls"><div><label for="industrySelect">Industry profile</label><select id="industrySelect"><option value="auto">Detect from project evidence</option><option value="general">General project</option><option value="software">Software product</option><option value="education">Education</option><option value="healthcare">Healthcare</option><option value="finance">Financial services</option><option value="commerce">Commerce</option></select></div>${actionButton("scoreHealthBtn", "Calculate project health", "health")}</div><div id="scoreHealthStatus" class="status-inline" aria-live="polite"></div><div id="scoreHealthResults" class="health-results"></div></section>`,
   };
   return page[pageName] || "";
 }
 
 function renderShell() {
   document.getElementById("portalRoot").innerHTML = `
-    <div class="portal-header"><header class="topbar container"><a class="brand" href="index.html" aria-label="Project Intelligence home"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="brand-title">project intelligence<span class="brand-dot">.</span></span></a><nav class="primary-nav" aria-label="Main navigation"><a href="workspace.html" data-nav="workspace">Workspace</a><a href="agents.html" data-nav="agents">Agents</a><a href="documentation.html" data-nav="documentation">Generate</a><a href="health.html" data-nav="health">Health</a><a href="dashboard.html" data-nav="dashboard">Dashboard</a></nav><a class="nav-cta" href="workspace.html">Open workspace ↗</a></header></div>
+    <div class="sky" aria-hidden="true"></div>
+    <div class="portal-header"><header class="topbar container"><a class="brand" href="index.html" aria-label="Project Intelligence home"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="brand-title">project intelligence<span class="brand-dot">.</span></span></a>
+      <button type="button" class="portal-menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="project-nav" hidden>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <nav class="primary-nav" id="project-nav" aria-label="Main navigation"><a href="dashboard.html" data-nav="dashboard">Dashboard</a><a href="workspace.html" data-nav="workspace">Workspace</a><a href="agents.html" data-nav="agents">Agents</a><a href="documentation.html" data-nav="documentation">Generate</a><a href="health.html" data-nav="health">Health</a></nav></header></div>
     <div class="utility-strip"><div class="container utility-inner"><a class="portal-context" href="workspace.html"><span>PROJECT</span><strong id="currentProject"></strong><span aria-hidden="true">↗</span></a><div class="utility-status"><a id="modelStatus" class="health-pill" href="workspace.html#model-settings">Model: Checking...</a><button id="checkHealthBtn" type="button" class="health-pill"><span class="health-dot" aria-hidden="true"></span><span id="healthText">Checking API...</span></button></div></div></div>
     <main class="container portal-main">${htmlForPage()}</main>
-    <footer class="site-footer"><div class="container footer-inner"><div><span class="footer-mark">✳</span><strong>project intelligence.</strong><p>Project intelligence, grounded in what your team actually wrote.</p></div><a href="index.html">Back to home ↑</a></div></footer>`;
-  document.getElementById("currentProject").textContent = projectId;
+    <footer class="container site-footer">
+      <a href="/">Project Intelligence home</a>
+      <a href="/policies.html">Data &amp; usage</a>
+    </footer>`;
+  // A slow or missing footer asset must never block the controls or API checks.
+  import("./site.js").catch(error => console.warn("Could not load the full footer", error));
+  const menu = document.querySelector(".portal-menu");
+  const setOpen = (open) => menu.setAttribute("aria-expanded", String(open));
+  const compact = matchMedia("(max-width: 900px)");
+  const syncMenu = () => {
+    menu.hidden = !compact.matches;
+    setOpen(false);
+  };
+  syncMenu();
+  compact.addEventListener("change", syncMenu);
+  menu.addEventListener("click", () => setOpen(menu.getAttribute("aria-expanded") !== "true"));
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".portal-header")) setOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+      setOpen(false);
+      menu.focus();
+    }
+  });
+  document.getElementById("currentProject").textContent = "North Star";
   document.querySelector(`[data-nav="${pageName}"]`)?.setAttribute("aria-current", "page");
 }
 
-async function loadShellStatus() {
+// Share only in-flight checks. A manual refresh always reads fresh server data.
+let pendingHealth;
+let pendingSettings;
+
+async function statusRequest(path) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    return await request(path, { signal: controller.signal, cache: "no-store" });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function getModelSettings() {
+  if (!pendingSettings) {
+    pendingSettings = statusRequest("/settings/llm").finally(() => { pendingSettings = null; });
+  }
+  return pendingSettings;
+}
+
+function loadShellStatus() {
   const health = document.getElementById("checkHealthBtn");
-  try {
-    if ((await request("/health")).status !== "ok") throw new Error("Unexpected response");
-    health.classList.add("is-ok");
-    document.getElementById("healthText").textContent = "API Online";
-  } catch {
-    health.classList.add("is-error");
-    document.getElementById("healthText").textContent = "API Unreachable";
+  const model = document.getElementById("modelStatus");
+  if (!pendingHealth) {
+    pendingHealth = statusRequest("/health")
+      .then(data => data.status === "ok", () => false)
+      .then(online => {
+        health.classList.toggle("is-ok", online);
+        health.classList.toggle("is-error", !online);
+        document.getElementById("healthText").textContent = online ? "API Online" : "API Unreachable";
+      })
+      .finally(() => { pendingHealth = null; });
   }
-  try {
-    const settings = await request("/settings/llm");
-    document.getElementById("modelStatus").textContent = `Model: ${settings.model || "not set"}`;
-  } catch {
-    document.getElementById("modelStatus").textContent = "Model: Unavailable";
-  }
+  getModelSettings().then(
+    settings => { model.textContent = `Model: ${settings.model || "not set"}`; },
+    () => { model.textContent = "Model: Unavailable"; }
+  );
 }
 
 function showStatus(target, message, error = false) {
@@ -184,10 +307,8 @@ function draftItemCount(documents) {
     .reduce((total, name) => total + (documents[name] || []).length, 0);
 }
 
-function renderAgentFindings(container, analysis) {
-  const openAgent = container.querySelector(".agent-findings-panel[open]")?.dataset.agent;
-  container.replaceChildren();
-  const sections = [
+function findingSections(analysis) {
+  return [
     ["Scope & deliverables", analysis.scope, [
       ["Goals", "goals", (item) => resultCard(item.description, [], item)],
       ["Milestones", "milestones", (item) => resultCard(item.name,
@@ -210,6 +331,12 @@ function renderAgentFindings(container, analysis) {
         [`Owner: ${item.owner || "Unassigned"}`, item.due_date && `Due: ${item.due_date}`], item)],
     ]],
   ];
+}
+
+function renderAgentFindings(container, analysis) {
+  const openAgent = container.querySelector(".agent-findings-panel[open]")?.dataset.agent;
+  container.replaceChildren();
+  const sections = findingSections(analysis);
   sections.forEach(([name, data, groups], index) => {
     const details = node("details", "agent-findings-panel");
     details.dataset.agent = analysisAgents[index];
@@ -248,20 +375,6 @@ function renderAgentFindings(container, analysis) {
 }
 
 function initWorkspace() {
-  const input = document.getElementById("projectIdInput");
-  input.value = projectId;
-  document.getElementById("projectForm").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const next = input.value.trim();
-    if (!projectPattern.test(next)) { input.setCustomValidity("Use 1–50 letters, digits, _ or -."); input.reportValidity(); return; }
-    input.setCustomValidity("");
-    localStorage.setItem("advisor.projectId", next);
-    projectId = next;
-    document.getElementById("currentProject").textContent = next;
-    document.dispatchEvent(new Event("advisor:project-changed"));
-    loadDocuments();
-  });
-  input.addEventListener("input", () => input.setCustomValidity(""));
   const fileInput = document.getElementById("fileInput");
   const dropZone = document.getElementById("dropZone");
   document.getElementById("browseFilesBtn").addEventListener("click", (event) => {
@@ -333,13 +446,23 @@ function initModelSettings() {
   };
   const load = async () => {
     try {
-      info = await request("/settings/llm");
+      info = await getModelSettings();
       provider.value = info.provider;
       showProvider();
       document.getElementById("settingsStorage").textContent =
         `Stored in ${info.storage_path}. Shell environment variables override .env values.`;
-    } catch (error) { showStatus(status, `Could not load model settings: ${error.message}`, true); }
+    } catch (error) {
+      badge.textContent = "Key status unavailable";
+      document.getElementById("checkHealthBtn").addEventListener("click", retry, { once: true });
+      showStatus(status, `Could not load model settings: ${error.message}`, true);
+    }
   };
+  function retry() {
+    // A status refresh must not overwrite edits in the settings form.
+    if (info || model.value || key.value) return;
+    showStatus(status, "");
+    load();
+  }
   provider.addEventListener("change", showProvider);
   document.getElementById("toggleKeyVisibilityBtn").addEventListener("click", (event) => {
     const visible = key.type === "password";
@@ -367,6 +490,14 @@ function initModelSettings() {
   load();
 }
 
+function documentGroup(title, description) {
+  const section = node("section", "upload-group");
+  const list = node("div", "documents-list");
+  section.append(node("h4", "", title), node("p", "", description), list);
+  document.getElementById("documentsContainer").appendChild(section);
+  return list;
+}
+
 async function loadDocuments() {
   const container = document.getElementById("documentsContainer");
   container.replaceChildren(node("div", "empty-state", "Loading documents..."));
@@ -374,23 +505,32 @@ async function loadDocuments() {
     const documents = await request(projectPath("/documents"));
     container.replaceChildren();
     document.getElementById("docCountBadge").textContent = documents.length;
-    if (!documents.length) container.appendChild(node("div", "empty-state", "No documents indexed for this project yet."));
+    if (!documents.length) {
+      container.appendChild(node("div", "empty-state", "No documents indexed for North Star yet."));
+      return;
+    }
+    const initial = documentGroup("Initial documents", "Original files still in the knowledge base.");
+    const updates = documentGroup("Incremental uploads", "Files added or updated after the initial upload.");
+    documents.sort((a, b) => (b.uploaded_at || "").localeCompare(a.uploaded_at || ""));
     documents.forEach((documentInfo) => {
       const row = node("div", "doc-row");
       const info = node("div");
       info.appendChild(node("div", "doc-name", documentInfo.filename));
       info.appendChild(node("div", "doc-meta", `${documentInfo.chunks} chunks · ${documentInfo.source_type.toUpperCase()}`));
-      const button = node("button", "btn btn-danger-outline", "Delete");
-      button.type = "button";
-      button.addEventListener("click", async () => {
-        button.disabled = true;
-        try { await request(projectPath(`/documents/${encodeURIComponent(documentInfo.doc_id)}`), { method: "DELETE" });
-          clearProjectResults(); await loadDocuments(); }
-        catch (error) { button.disabled = false; button.textContent = `Error: ${error.message}`; }
-      });
-      row.append(info, button);
-      container.appendChild(row);
+      const update = ["added", "updated"].includes(documentInfo.upload_kind);
+      if (documentInfo.uploaded_at) {
+        const when = node("time", "doc-meta", new Date(documentInfo.uploaded_at).toLocaleString());
+        when.dateTime = documentInfo.uploaded_at;
+        const stamp = node("div", "upload-stamp");
+        const label = documentInfo.upload_kind === "updated" ? "Updated" : "Added";
+        stamp.append(node("span", "upload-kind", label), when);
+        info.appendChild(stamp);
+      }
+      row.appendChild(info);
+      (update ? updates : initial).appendChild(row);
     });
+    if (!initial.childElementCount) initial.appendChild(node("p", "doc-meta", "No original files remain."));
+    if (!updates.childElementCount) updates.appendChild(node("p", "doc-meta", "No updates yet."));
   } catch (error) { container.replaceChildren(node("div", "empty-state", `Could not load documents: ${error.message}`)); }
 }
 
@@ -401,6 +541,7 @@ function clearProjectResults() {
 
 async function uploadFiles(fileList) {
   const logs = document.getElementById("uploadStatusList");
+  const batch = crypto.randomUUID();
   for (const file of Array.from(fileList || [])) {
     const entry = node("li", "upload-log-item", `Uploading ${file.name}...`);
     logs.prepend(entry);
@@ -412,7 +553,7 @@ async function uploadFiles(fileList) {
     const body = new FormData();
     body.append("file", file);
     try {
-      const result = await request(projectPath("/documents"), { method: "POST", body });
+      const result = await request(projectPath(`/documents?batch=${batch}`), { method: "POST", body });
       entry.classList.add("is-ok");
       entry.textContent = `${result.filename} indexed · ${result.chunks_indexed} chunks${result.warnings?.length ? ` · ${result.warnings.join("; ")}` : ""}`;
       clearProjectResults();
@@ -422,11 +563,17 @@ async function uploadFiles(fileList) {
   loadDocuments();
 }
 
-function metricCard(label, value, detail) {
+function metricCard(label, value, detail, maximum) {
   const card = node("div", "portal-metric");
   card.appendChild(node("span", "", label));
   card.appendChild(node("strong", "", value));
   card.appendChild(node("small", "", detail));
+  if (Number.isFinite(value) && maximum > 0) {
+    const gauge = node("div", "metric-gauge");
+    gauge.setAttribute("aria-hidden", "true");
+    gauge.style.setProperty("--progress", `${100 * value / maximum}%`);
+    card.appendChild(gauge);
+  }
   return card;
 }
 
@@ -443,6 +590,67 @@ function chartRow(label, value, maximum, suffix = "") {
   return row;
 }
 
+function chartPanel(title, note, className = "") {
+  const panel = node("section", `panel portal-chart-panel ${className}`);
+  panel.append(node("h3", "", title), node("p", "chart-note", note));
+  return panel;
+}
+
+function workChart(blockers) {
+  const panel = chartPanel("Open work", "Verified blockers, decisions and assigned actions", "work-panel");
+  const plot = node("div", "work-plot");
+  const counts = [blockers.blockers, blockers.pending_decisions, blockers.action_items]
+    .map(items => verified(items).length);
+  const max = Math.max(1, ...counts);
+  ["Blockers", "Decisions", "Action items"].forEach((label, i) => {
+    const column = node("div", "work-column");
+    const bar = node("div", "work-bar");
+    bar.style.height = `${100 * counts[i] / max}%`;
+    bar.appendChild(node("strong", "", counts[i]));
+    column.append(bar, node("span", "", label));
+    plot.appendChild(column);
+  });
+  panel.appendChild(plot);
+  return panel;
+}
+
+function findingsMap({ scope, risks, blockers }) {
+  const count = (...groups) => groups.reduce((sum, items) => sum + verified(items).length, 0);
+  const groups = [
+    { label: "Scope", color: "#54e5ad", value: count(scope.goals, scope.milestones, scope.deliverables, scope.responsibilities) },
+    { label: "Risks", color: "#ffab90", value: count(risks.risks) },
+    { label: "Open work", color: "#b9aeff", value: count(blockers.blockers, blockers.pending_decisions, blockers.action_items) },
+  ].sort((a, b) => b.value - a.value);
+  const total = groups.reduce((sum, group) => sum + group.value, 0);
+  const panel = chartPanel("Verified findings", `${total} across all three agents`, "findings-panel");
+  if (!total) {
+    panel.appendChild(node("p", "empty-state", "No verified findings yet."));
+    return panel;
+  }
+
+  // Give the largest group a column and split the remaining area proportionally.
+  const map = node("div", "findings-map");
+  map.setAttribute("aria-hidden", "true");
+  const rest = node("div", "findings-rest");
+  rest.style.flex = total - groups[0].value;
+  const legend = node("div", "findings-legend");
+  groups.forEach(({ label, color, value }, index) => {
+    const key = node("span", "", `${label} · ${value}`);
+    key.style.setProperty("--key", color);
+    legend.appendChild(key);
+    if (!value) return;
+    const tile = node("div", "findings-tile");
+    tile.style.flex = value;
+    tile.style.background = color;
+    tile.title = `${label} · ${value} of ${total}`;
+    tile.appendChild(node("strong", "", `${Math.round(100 * value / total)}%`));
+    (index ? rest : map).appendChild(tile);
+  });
+  if (rest.childElementCount) map.appendChild(rest);
+  panel.append(map, legend);
+  return panel;
+}
+
 function renderAgentVisualization(container, analysis) {
   container.replaceChildren();
   if (!analysis.scope && !analysis.risks && !analysis.blockers) {
@@ -453,21 +661,31 @@ function renderAgentVisualization(container, analysis) {
   const risks = analysis.risks || {};
   const blockers = analysis.blockers || {};
   const stats = node("div", "portal-metric-grid");
-  stats.appendChild(metricCard("SCOPE", verified(scope.milestones).length, "verified milestones"));
-  stats.appendChild(metricCard("RISK", verified(risks.risks).length, "verified risks"));
-  stats.appendChild(metricCard("BLOCKERS", verified(blockers.blockers).length, "verified blockers"));
-  stats.appendChild(metricCard("ACTIONS", verified(blockers.action_items).length, "verified action items"));
+  const metrics = [
+    ["SCOPE", verified(scope.milestones).length, "verified milestones"],
+    ["RISK", verified(risks.risks).length, "verified risks"],
+    ["BLOCKERS", verified(blockers.blockers).length, "verified blockers"],
+    ["ACTIONS", verified(blockers.action_items).length, "verified action items"],
+  ];
+  const maximum = Math.max(...metrics.map(([, value]) => value));
+  metrics.forEach(([label, value, detail]) => stats.appendChild(metricCard(label, value, detail, maximum)));
   container.appendChild(stats);
   const charts = node("div", "portal-chart-grid");
-  const scopePanel = node("div", "panel portal-chart-panel");
-  scopePanel.appendChild(node("h3", "", "Scope coverage"));
-  scopePanel.appendChild(node("p", "chart-note", "Verified findings across four planning sections"));
-  ["goals", "milestones", "deliverables", "responsibilities"].forEach((name) =>
-    scopePanel.appendChild(chartRow(name[0].toUpperCase() + name.slice(1), verified(scope[name]).length ? 1 : 0, 1)));
+  const scopePanel = chartPanel("Scope coverage", "Verified findings across four planning sections");
+  const fields = ["goals", "milestones", "deliverables", "responsibilities"];
+  const covered = fields.filter(name => verified(scope[name]).length);
+  const meter = node("div", "scope-meter");
+  meter.appendChild(node("strong", "", `${covered.length} / 4`));
+  fields.forEach(name => meter.appendChild(node("i", covered.includes(name) ? "covered" : "")));
+  scopePanel.appendChild(meter);
+  fields.forEach(name => {
+    const line = node("div", "scope-line");
+    line.append(node("span", "", name[0].toUpperCase() + name.slice(1)),
+      node("strong", "", covered.includes(name) ? "1" : "0"));
+    scopePanel.appendChild(line);
+  });
   charts.appendChild(scopePanel);
-  const riskPanel = node("div", "panel portal-chart-panel");
-  riskPanel.appendChild(node("h3", "", "Risk severity"));
-  riskPanel.appendChild(node("p", "chart-note", "Only risks with checked quotes are counted"));
+  const riskPanel = chartPanel("Risk severity", "Only risks with checked quotes are counted");
   const riskItems = verified(risks.risks);
   ["high", "medium", "low"].forEach((level) => {
     const row = chartRow(riskLabel(level),
@@ -476,15 +694,15 @@ function renderAgentVisualization(container, analysis) {
     riskPanel.appendChild(row);
   });
   charts.appendChild(riskPanel);
-  const blockerPanel = node("div", "panel portal-chart-panel");
-  blockerPanel.appendChild(node("h3", "", "Open work"));
-  blockerPanel.appendChild(node("p", "chart-note", "Verified blockers, decisions and assigned actions"));
-  const counts = [verified(blockers.blockers).length,
-    verified(blockers.pending_decisions).length, verified(blockers.action_items).length];
-  ["Blockers", "Decisions", "Action items"].forEach((name, index) =>
-    blockerPanel.appendChild(chartRow(name, counts[index], Math.max(1, ...counts))));
-  charts.appendChild(blockerPanel);
+  charts.appendChild(workChart(blockers));
   container.appendChild(charts);
+}
+
+function setAgentStatus(agent, state) {
+  const id = `agentStatus${agent[0].toUpperCase() + agent.slice(1)}`;
+  const status = document.getElementById(id);
+  status.className = `status-pill status-${state}`;
+  status.textContent = { idle: "Idle", running: "Running", done: "Complete" }[state];
 }
 
 function renderAgentPage() {
@@ -492,49 +710,53 @@ function renderAgentPage() {
   document.getElementById("scopeMiniCount").textContent = analysis.scope ? verified(analysis.scope.milestones).length : "—";
   document.getElementById("riskMiniCount").textContent = analysis.risks ? verified(analysis.risks.risks).length : "—";
   document.getElementById("blockerMiniCount").textContent = analysis.blockers ? verified(analysis.blockers.blockers).length : "—";
-  analysisAgents.forEach((agent) => {
-    const id = `agentStatus${agent[0].toUpperCase() + agent.slice(1)}`;
-    const status = document.getElementById(id);
-    status.className = `status-pill status-${analysis[agent] ? "done" : "idle"}`;
-    status.textContent = analysis[agent] ? "Complete" : "Idle";
-  });
+  analysisAgents.forEach(agent => setAgentStatus(agent, analysis[agent] ? "done" : "idle"));
   renderAgentVisualization(document.getElementById("agentVisualization"), analysis);
   renderAgentFindings(document.getElementById("agentFindings"), analysis);
 }
 
 async function runAgents(which, statusTarget) {
+  const runAll = document.getElementById("runAllAgentsBtn");
+  if (which === "all") runAll.setAttribute("aria-busy", "true");
   const buttons = document.querySelectorAll("#runAllAgentsBtn, .agent-run-btn");
   buttons.forEach((button) => { button.disabled = true; });
   let analysis = readCache("analysis", {});
-  const wanted = which === "all" ? analysisAgents.filter((agent) => !analysis[agent]) : [which];
+  const wanted = which === "all" ? analysisAgents : [which];
+  const failures = [];
+  // A full run should never send an older scope to the risk agent.
+  let scope = which === "all" ? null : analysis.scope;
   try {
-    if (!wanted.length) {
-      showStatus(statusTarget, "All three agent results are available. Run an individual agent to refresh it.");
-      return;
-    }
-    for (const agent of wanted) {
+    for (const [index, agent] of wanted.entries()) {
       const name = agent === "risks" ? "risk" : agent === "blockers" ? "blocker" : agent;
-      showStatus(statusTarget, `Running ${name} agent (${wanted.indexOf(agent) + 1} of ${wanted.length})...`);
+      showStatus(statusTarget, `Running ${name} agent (${index + 1} of ${wanted.length})...`);
       const options = { method: "POST" };
-      if (agent === "risks" && analysis.scope) {
+      if (agent === "risks" && scope) {
         options.headers = { "Content-Type": "application/json" };
-        options.body = JSON.stringify({ scope: analysis.scope });
+        options.body = JSON.stringify({ scope });
       }
       try {
+        setAgentStatus(agent, "running");
         const result = await request(projectPath(`/analyze?agent=${encodeURIComponent(agent)}`), options);
+        if (agent === "scope") scope = result.scope;
         analysis = { ...analysis, ...result };
         saveCache("analysis", analysis);
         sessionStorage.removeItem(cacheKey("health"));
         if (pageName === "agents") renderAgentPage();
       } catch (error) {
-        const completed = wanted.indexOf(agent);
-        const progress = completed ? `${completed} agent result(s) saved. ` : "";
-        showStatus(statusTarget, `${progress}Stopped at the ${name} agent: ${error.message}`, true);
-        return;
+        setAgentStatus(agent, readCache("analysis", {})[agent] ? "done" : "idle");
+        failures.push(`${name} agent failed: ${error.message}`);
       }
     }
+    if (failures.length) {
+      const saved = wanted.length - failures.length;
+      showStatus(statusTarget, `${saved} of ${wanted.length} results updated. ${failures.join(" · ")}`, true);
+      return;
+    }
     showStatus(statusTarget, "Analysis complete. Unconfirmed findings need review.");
-  } finally { buttons.forEach((button) => { button.disabled = false; }); }
+  } finally {
+    runAll.removeAttribute("aria-busy");
+    buttons.forEach((button) => { button.disabled = false; });
+  }
 }
 
 function initAgents() {
@@ -555,12 +777,26 @@ function initDocumentation() {
     renderDocumentDetails(results, cached);
     document.getElementById("downloadDrafts").hidden = draftItemCount(cached) === 0;
   }
-  else showStatus(status, "Run the document agent to create grounded drafts.");
+  else {
+    const preview = node("div", "draft-preview");
+    for (const [label, detail, icon] of [
+      ["User stories", "Review user needs and acceptance criteria.", "M4 5h16v11H9l-5 4z M8 9h8 M8 12h5"],
+      ["Risk register", "Check impact, mitigation plans and owners.", "M12 3 2 21h20z M12 10v4 M12 17v.5"],
+      ["Action list", "Confirm next steps, owners and due dates.", "m3 6 2 2 3-4 M11 6h10 M3 13l2 2 3-4 M11 13h10 M11 20h10"],
+    ]) {
+      const card = node("article", "panel");
+      card.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icon}"/></svg>`;
+      card.append(node("h3", "", label), node("p", "", detail));
+      preview.appendChild(card);
+    }
+    results.appendChild(preview);
+  }
   document.querySelectorAll("[data-draft]").forEach((downloadButton) =>
     downloadButton.addEventListener("click", () => downloadDraft(downloadButton.dataset.draft)));
   const button = document.getElementById("generateDocsBtn");
   button.addEventListener("click", async () => {
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     showStatus(status, "Generating grounded drafts...");
     try {
       const data = await request(projectPath("/documentation"), { method: "POST" });
@@ -571,7 +807,10 @@ function initDocumentation() {
       showStatus(status, count ? "Drafts ready. Review unconfirmed entries before use."
         : "No draft items were generated from the current documents.");
     } catch (error) { showStatus(status, `Generation failed: ${error.message}`, true); }
-    finally { button.disabled = false; }
+    finally {
+      button.removeAttribute("aria-busy");
+      button.disabled = false;
+    }
   });
 }
 
@@ -597,12 +836,26 @@ function downloadDraft(kind) {
     lines.push("");
   });
   if (!items.length) lines.push("No items were generated for this section.");
-  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" }));
+  const file = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  directDownload(file, `${projectId}-${kind.replaceAll("_", "-")}.md`);
+}
+
+// Direct_Download.js (PPqVYQDXsk8viVPhn9Pm), adapted for locally generated files.
+function directDownload(file, filename) {
   const link = node("a");
+  const url = URL.createObjectURL(file);
   link.href = url;
-  link.download = `${projectId}-${kind.replaceAll("_", "-")}.md`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  link.download = filename;
+  link.hidden = true;
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    setTimeout(() => {
+      link.remove();
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
 }
 
 function renderConversation() {
@@ -672,11 +925,11 @@ function healthRadar(dimensions) {
   svg.setAttribute("class", "radar-svg");
   svg.setAttribute("role", "group");
   const keys = ["scope_clarity", "timeline_risk", "blockers"];
-  const labels = ["Scope clarity", "Timeline health", "Blocker health"];
+  const labels = keys.map(key => dimensionLabels[key]);
   svg.setAttribute("aria-label", keys.map((key, index) =>
     `${labels[index]} ${dimensions[key].score} of 100; target ${dimensions[key].target}`).join("; "));
   const tooltip = node("div", "radar-tooltip");
-  tooltip.hidden = true;
+  tooltip.setAttribute("aria-live", "polite");
   const point = (index, value) => {
     const angle = (-90 + index * 120) * Math.PI / 180;
     return `${(180 + Math.cos(angle) * 111 * value / 100).toFixed(1)},${(165 + Math.sin(angle) * 111 * value / 100).toFixed(1)}`;
@@ -687,33 +940,37 @@ function healthRadar(dimensions) {
     Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
     svg.appendChild(element); return element;
   };
-  [25, 50, 75, 100].forEach((level) => add("polygon", { class: "radar-grid", points: shape([level, level, level]) }));
+  keys.forEach((_, i) => {
+    const [x2, y2] = point(i, 100).split(",");
+    add("line", { class: "radar-axis", x1: 180, y1: 165, x2, y2 });
+  });
+  [20, 40, 60, 80, 100].forEach(level => {
+    add("polygon", { class: "radar-grid", points: shape([level, level, level]) });
+    const [, y] = point(0, level).split(",");
+    const x = 170 - (100 - level) * 1.11 / Math.sqrt(3);
+    add("text", { class: "radar-scale", x, y, "text-anchor": "end" }).textContent = level;
+  });
   add("polygon", { class: "radar-target", points: shape(keys.map((key) => dimensions[key].target)) });
   add("polygon", { class: "radar-actual", points: shape(keys.map((key) => dimensions[key].score)) });
-  const showTooltip = (key, index, value) => {
+  const showTooltip = (key, index) => {
     const dimension = dimensions[key];
     const gap = dimension.score - dimension.target;
     const difference = gap < 0 ? `${Math.abs(gap)} points below target` :
       gap > 0 ? `${gap} points above target` : "On target";
     tooltip.replaceChildren(node("strong", "", labels[index]),
-      node("span", "", `Project: ${dimension.score}/100`),
-      node("span", "", `Planning target: ${dimension.target}/100`),
+      node("span", "", `Project ${dimension.score}/100`),
+      node("span", "", `Target ${dimension.target}/100`),
       node("span", "radar-tooltip-gap", difference));
-    const [x, y] = point(index, value).split(",").map(Number);
-    tooltip.style.left = `${Math.max(96, Math.min(264, x)) / 360 * 100}%`;
-    tooltip.style.top = `${y / 320 * 100}%`;
-    tooltip.classList.toggle("is-below", y < 110);
-    tooltip.hidden = false;
   };
-  const bindTooltip = (element, key, index, value, kind) => {
+  // Keep the selected values below the plot so they never cover an axis label.
+  showTooltip(keys[0], 0);
+  const bindTooltip = (element, key, index, kind) => {
     const dimension = dimensions[key];
     element.setAttribute("tabindex", "0");
     element.setAttribute("role", "img");
     element.setAttribute("aria-label", `${labels[index]} ${kind}: project ${dimension.score} of 100, planning target ${dimension.target} of 100`);
-    element.addEventListener("mouseenter", () => showTooltip(key, index, value));
-    element.addEventListener("focus", () => showTooltip(key, index, value));
-    element.addEventListener("mouseleave", () => { tooltip.hidden = true; });
-    element.addEventListener("blur", () => { tooltip.hidden = true; });
+    element.addEventListener("mouseenter", () => showTooltip(key, index));
+    element.addEventListener("focus", () => showTooltip(key, index));
   };
   keys.forEach((key, index) => {
     const [cx, cy] = point(index, dimensions[key].score).split(",");
@@ -722,51 +979,233 @@ function healthRadar(dimensions) {
   [[180, 31, "middle"], [346, 270, "end"], [14, 270, "start"]].forEach(([x, y, anchor], index) => {
     const label = add("text", { class: "radar-label", x: String(x), y: String(y), "text-anchor": anchor });
     label.textContent = labels[index];
-    bindTooltip(label, keys[index], index, 100, "axis label");
+    bindTooltip(label, keys[index], index, "axis label");
   });
   keys.forEach((key, index) => {
     ["target", "score"].forEach((type) => {
       const value = type === "target" ? dimensions[key].target : dimensions[key].score;
       const [cx, cy] = point(index, value).split(",");
       const marker = add("circle", { class: `radar-hit radar-hit-${type}`, cx, cy, r: "14" });
-      bindTooltip(marker, key, index, value, type === "target" ? "target node" : "project score node");
+      bindTooltip(marker, key, index, type === "target" ? "target node" : "project score node");
     });
   });
   wrapper.append(svg, tooltip);
   return wrapper;
 }
 
+const dimensionLabels = { scope_clarity: "Scope clarity", timeline_risk: "Timeline health", blockers: "Blocker health" };
+
+function gapText(gap) {
+  if (!gap) return "On target";
+  const amount = Math.abs(gap);
+  return `${amount} point${amount === 1 ? "" : "s"} ${gap < 0 ? "below" : "above"} target`;
+}
+
+function healthSummary(data) {
+  const summary = node("section", "health-summary");
+  const gap = data.industry_score - data.industry_target;
+  const score = node("div", "health-score");
+  const value = node("strong", "", data.industry_score);
+  value.appendChild(node("small", "", " / 100"));
+  score.append(node("h3", "", "Weighted health"), value,
+    node("span", gap < 0 ? "score-shortfall" : "score-met", gapText(gap)));
+
+  const profile = node("div", "health-profile");
+  const meter = node("div", "health-meter");
+  meter.setAttribute("aria-hidden", "true");
+  meter.style.setProperty("--score", `${data.industry_score}%`);
+  meter.style.setProperty("--target", `${data.industry_target}%`);
+  const origin = data.industry_detection === "manual" ? "Selected by you" : "Detected from verified findings";
+  profile.append(node("h3", "", data.industry_label), node("small", "", origin), meter,
+    node("span", "", `Planning target ${data.industry_target}/100`));
+
+  const focus = node("div", "health-focus");
+  const dimensions = Object.entries(data.dimensions);
+  const lowest = Math.min(...dimensions.map(([, dim]) => dim.gap));
+  const priorities = dimensions.filter(([, dim]) => dim.gap === lowest).map(([key]) => dimensionLabels[key]);
+  focus.append(node("h3", "", lowest < 0 ? "Largest target gap" : "Target check"),
+    node("strong", "", lowest < 0 ? priorities.join(" · ") : "All targets met"),
+    node("span", "", lowest < 0 ? gapText(lowest) : "All three dimensions meet their targets"),
+    node("small", "", `Equal-weight average · ${data.score}/100`));
+  summary.append(score, profile, focus);
+  return summary;
+}
+
+function scoreComposition(dimensions) {
+  const panel = chartPanel("Weighted score breakdown",
+    "Each dimension contributes its score multiplied by its profile weight.", "score-composition");
+  const series = Object.entries(dimensions).map(([key, dim]) => ({
+    key, points: dim.score * dim.weight,
+  }));
+  const earned = series.reduce((sum, item) => sum + item.points, 0);
+  const plot = node("div", "score-plot");
+  const donut = node("div", "score-donut");
+  donut.setAttribute("aria-hidden", "true");
+  const legend = node("div", "score-key");
+  let start = 0;
+  const stops = [];
+  for (const { key, points } of [...series, { key: "remaining", points: Math.max(0, 100 - earned) }]) {
+    const line = node("div", "score-key-row");
+    line.append(node("i", `dimension-${key}`), node("span", "", dimensionLabels[key] || "Points not earned"),
+      node("strong", "", `${Number(points.toFixed(1))} pts`));
+    legend.appendChild(line);
+    stops.push(`var(--${key}) ${start}% ${start + points}%`);
+    start += points;
+  }
+  donut.style.background = `conic-gradient(${stops.join(", ")})`;
+  donut.appendChild(node("strong", "", Number(earned.toFixed(1))));
+  plot.append(donut, legend);
+  panel.appendChild(plot);
+  return panel;
+}
+
+function planningChart(analysis) {
+  const panel = chartPanel("Delivery planning", "Coverage among verified milestones, actions and blockers.");
+  const milestones = verified(analysis.scope?.milestones);
+  const actions = verified(analysis.blockers?.action_items);
+  const blockers = verified(analysis.blockers?.blockers);
+  const rows = [
+    ["Milestones with dates", milestones, "due_date"],
+    ["Actions with owners", actions, "owner"],
+    ["Actions with dates", actions, "due_date"],
+    ["Blockers with owners", blockers, "owner"],
+  ];
+  rows.forEach(([label, items, field]) => {
+    const count = items.filter(item => {
+      const value = item[field]?.trim();
+      return value && !/^(unassigned|unknown|not stated|tbd|n\/a)$/i.test(value);
+    }).length;
+    if (items.length) panel.appendChild(chartRow(label, count, items.length, ` of ${items.length}`));
+    else {
+      const line = node("div", "scope-line");
+      line.append(node("span", "", label), node("small", "", "No verified items"));
+      panel.appendChild(line);
+    }
+  });
+  return panel;
+}
+
+function sourceChart(documents, groups) {
+  const names = new Map();
+  documents.forEach(({ filename }) => names.set(filename, (names.get(filename) || 0) + 1));
+  const counts = new Map();
+  let unmatched = 0;
+  for (const { label, items } of groups) {
+    for (const { source } of verified(items)) {
+      if (!names.has(source)) {
+        unmatched++;
+        continue;
+      }
+      if (!counts.has(source)) counts.set(source, { total: 0, categories: new Map() });
+      const record = counts.get(source);
+      record.total++;
+      record.categories.set(label, (record.categories.get(label) || 0) + 1);
+    }
+  }
+  const cited = counts.size;
+  const panel = chartPanel("Evidence by document",
+    `${cited} of ${names.size} filenames cited. Open a cited file to see verified counts by category.`, "source-chart");
+  const total = name => counts.get(name)?.total || 0;
+  const rows = [...names.keys()].sort((a, b) => total(b) - total(a));
+  const max = total(rows[0]);
+  const more = node("details");
+  if (rows.length > 5) more.appendChild(node("summary", "", `Show ${rows.length - 5} more sources`));
+  rows.forEach((name, index) => {
+    const label = names.get(name) > 1 ? `${name} (${names.get(name)} files)` : name;
+    const parent = index < 5 ? panel : more;
+    const bar = chartRow(label, total(name), max);
+    const record = counts.get(name);
+    if (!record) {
+      parent.appendChild(bar);
+      return;
+    }
+    const file = node("details", "source-file");
+    const header = node("summary");
+    header.appendChild(bar);
+    file.appendChild(header);
+    record.categories.forEach((count, category) => {
+      const line = node("div", "scope-line");
+      line.append(node("span", "", category), node("strong", "", count));
+      file.appendChild(line);
+    });
+    parent.appendChild(file);
+  });
+  if (rows.length > 5) panel.appendChild(more);
+  if (unmatched) panel.appendChild(node("p", "chart-note", `Findings without a matching source · ${unmatched}`));
+  return panel;
+}
+
+function documentBreakdown(data, container) {
+  const { documents, analysis } = data;
+  if (!documents?.length || !analysis) return;
+  const groups = findingSections(analysis).flatMap(([, section, fields]) =>
+    fields.map(([label, field, render]) => ({ label, render, items: section?.[field] || [] })));
+  const all = groups.flatMap(group => group.items);
+  const checked = verified(all);
+  const stats = node("div", "portal-metric-grid health-stats");
+  stats.append(metricCard("Documents", documents.length, "indexed at calculation"),
+    metricCard("Verified findings", checked.length, `of ${all.length} findings`, all.length),
+    metricCard("Needs review", all.length - checked.length, "unconfirmed findings", all.length),
+    metricCard("Action items", verified(analysis.blockers?.action_items).length, "verified actions"));
+  container.appendChild(stats);
+
+  const charts = node("div", "health-detail-grid");
+  if (data.dimensions) charts.appendChild(scoreComposition(data.dimensions));
+  charts.appendChild(planningChart(analysis));
+  const sources = sourceChart(documents, groups);
+  const breakdown = chartPanel("Project document breakdown",
+    "Open a category to inspect findings and source quotes. Unconfirmed items do not affect the score.", "finding-chart");
+  const legend = node("div", "finding-legend");
+  legend.append(node("span", "", "Verified"), node("span", "", "Needs review"));
+  breakdown.appendChild(legend);
+  const largest = Math.max(1, ...groups.map(group => group.items.length));
+  groups.forEach(({ label, items, render }) => {
+    const count = verified(items).length;
+    const row = node(items.length ? "details" : "div", "finding-row");
+    const header = node(items.length ? "summary" : "div", "finding-head");
+    const track = node("div", "finding-track");
+    track.setAttribute("aria-hidden", "true");
+    [count, items.length - count].forEach(value => {
+      const bar = node("span");
+      bar.style.width = `${100 * value / largest}%`;
+      track.appendChild(bar);
+    });
+    header.append(node("span", "", label), track, node("strong", "", `${count} / ${items.length}`));
+    header.setAttribute("aria-label", `${label}, ${count} verified of ${items.length}`);
+    row.appendChild(header);
+    items.forEach(item => row.appendChild(render(item)));
+    breakdown.appendChild(row);
+  });
+  const missing = analysisAgents.flatMap(agent => analysis[agent]?.not_found || []);
+  if (missing.length) {
+    const details = node("details", "finding-row");
+    details.appendChild(node("summary", "", `Not found in documents (${missing.length})`));
+    const list = node("ul");
+    missing.forEach(text => list.appendChild(node("li", "", text)));
+    details.appendChild(list);
+    breakdown.appendChild(details);
+  }
+  container.appendChild(charts);
+  if (!data.dimensions) {
+    charts.appendChild(sources);
+    container.appendChild(breakdown);
+    return;
+  }
+  const evidence = node("div", "health-detail-grid document-grid");
+  evidence.append(breakdown, sources);
+  return evidence;
+}
+
 function renderHealthPage(data, container = document.getElementById("scoreHealthResults")) {
   container.replaceChildren();
-  if (data.score === null) { container.appendChild(node("div", "empty-state", data.method)); return; }
-  const summary = node("div", "health-summary");
-  const feature = node("div", "score-feature");
-  feature.appendChild(node("span", "section-index", data.industry_label.toUpperCase()));
-  const ring = node("div", "score-ring");
-  ring.style.setProperty("--score-angle", `${data.industry_score}%`);
-  const inside = node("div", "score-ring-inner");
-  inside.appendChild(node("strong", "", data.industry_score));
-  inside.appendChild(node("span", "", "OUT OF 100"));
-  ring.appendChild(inside); feature.appendChild(ring);
-  feature.appendChild(node("p", "", "Weighted project health for this profile"));
-  summary.appendChild(feature);
-  const comparison = node("div", "score-comparison");
-  const gap = data.industry_score - data.industry_target;
-  const gapLabel = gap < 0 ? `${Math.abs(gap)} points below` :
-    gap > 0 ? `${gap} points above` : "On target";
-  [["Equal-weight score", `${data.score}/100`, "Average of the three health dimensions"],
-    ["Profile planning target", `${data.industry_target}/100`, "Internal threshold for this profile"],
-    ["Difference from target", gapLabel, `Weighted score ${data.industry_score} · target ${data.industry_target}`,
-      gap < 0 ? "is-below-target" : "is-on-target"],
-    ["Industry profile", data.industry_label, data.industry_detection === "manual" ? "Selected by you" : "Detected from verified findings"]]
-    .forEach(([label, value, detail, state]) => {
-      const card = node("div", `score-stat ${state || ""}`);
-      card.append(node("span", "", label), node("strong", "", value), node("p", "", detail));
-      comparison.appendChild(card);
-    });
-  summary.appendChild(comparison); container.appendChild(summary);
-
-  const first = node("div", "health-detail-grid");
+  if (data.score === null) {
+    container.appendChild(node("div", "empty-state", data.method));
+    documentBreakdown(data, container);
+    return;
+  }
+  container.appendChild(healthSummary(data));
+  const documents = documentBreakdown(data, container);
+  const comparison = node("div", "health-detail-grid");
   const radar = node("div", "panel radar-panel");
   radar.appendChild(node("h3", "", "Project health radar"));
   radar.appendChild(node("p", "chart-note", "Project score compared with profile targets"));
@@ -774,83 +1213,70 @@ function renderHealthPage(data, container = document.getElementById("scoreHealth
   const legend = node("div", "radar-legend");
   legend.append(node("span", "radar-legend-actual", "Project score"),
     node("span", "radar-legend-target", "Planning target"));
-  radar.appendChild(legend); first.appendChild(radar);
-  const contribution = node("div", "panel contribution-panel");
-  contribution.appendChild(node("h3", "", "What makes up the score"));
-  contribution.appendChild(node("p", "chart-note", "Points earned from each dimension after applying the profile weight"));
-  const labels = { scope_clarity: "Scope clarity", timeline_risk: "Timeline health", blockers: "Blocker health" };
+  radar.appendChild(legend);
+  const dimensionPanel = chartPanel("Health dimensions", "Markers show targets. Weighted points are rounded for display.", "dimension-panel");
   Object.entries(data.dimensions).forEach(([key, dim]) => {
-    const earned = (dim.score * dim.weight).toFixed(1).replace(/\.0$/, "");
-    const row = chartRow(labels[key], earned, dim.weight * 100, ` of ${(dim.weight * 100).toFixed(0)} pts`);
-    row.querySelector(".portal-chart-fill").style.width = `${dim.score}%`;
-    contribution.appendChild(row);
-  });
-  contribution.appendChild(node("p", "chart-note", "Contributions are shown before the final score is rounded."));
-  first.appendChild(contribution); container.appendChild(first);
-
-  const second = node("div", "health-chart-grid");
-  const dimensionPanel = node("div", "panel");
-  dimensionPanel.appendChild(node("h3", "", "Health dimensions"));
-  dimensionPanel.appendChild(node("p", "chart-note", "Bar = project score · marker = planning target"));
-  Object.entries(data.dimensions).forEach(([key, dim]) => {
-    const row = node("div", "dimension-row");
+    const row = node("div", `dimension-row dimension-${key}`);
     const head = node("div", "dimension-head");
-    head.append(node("span", "", labels[key]), node("small", "", `${dim.score}/100 · ${Math.round(dim.weight * 100)}% weight`));
+    head.append(node("span", "", dimensionLabels[key]), node("small", "", `${dim.score}/100 · ${Math.round(dim.weight * 100)}% weight`));
     const track = node("div", "dimension-track");
     const fill = node("span", "dimension-fill"); fill.style.width = `${dim.score}%`;
     const target = node("span", "dimension-target"); target.style.left = `${dim.target}%`;
-    const difference = dim.gap < 0 ? `${Math.abs(dim.gap)} points below target` :
-      dim.gap > 0 ? `${dim.gap} points above target` : "On target";
-    track.append(fill, target); row.append(head, track,
-      node("div", "dimension-foot", `Planning target ${dim.target}/100 · ${difference}`));
+    const earned = Number((dim.score * dim.weight).toFixed(1));
+    const possible = Number((100 * dim.weight).toFixed(1));
+    const benchmark = node("span", "dimension-benchmark");
+    benchmark.style.width = `${dim.target}%`;
+    track.append(benchmark, fill, target); row.append(head, track,
+      node("div", "dimension-foot", `Target ${dim.target} · ${gapText(dim.gap)}`),
+      node("small", "weighted-points", `${earned} of ${possible} weighted points`));
     dimensionPanel.appendChild(row);
   });
-  second.appendChild(dimensionPanel);
-  const riskPanel = node("div", "panel");
-  riskPanel.appendChild(node("h3", "", "Verified risk mix"));
-  riskPanel.appendChild(node("p", "chart-note", "Severity counts from checked evidence"));
+  comparison.append(radar, dimensionPanel);
+  container.appendChild(comparison);
+  if (documents) container.appendChild(documents);
+
+  const detailsGrid = node("div", "health-detail-grid");
+  const covered = new Set(data.dimensions.scope_clarity.verified_fields);
+  const coverage = chartPanel("Scope evidence", `${covered.size} of 4 sections verified · 25 points per section`, "scope-coverage-panel");
+  const meter = node("div", "scope-meter");
+  meter.setAttribute("aria-hidden", "true");
+  const fields = ["goals", "milestones", "deliverables", "responsibilities"];
+  fields.forEach(field => meter.appendChild(node("i", covered.has(field) ? "covered" : "")));
+  coverage.appendChild(meter);
+  fields.forEach(field => {
+    const line = node("div", "scope-line");
+    line.append(node("span", "", field[0].toUpperCase() + field.slice(1)),
+      node("strong", covered.has(field) ? "verified-field" : "", covered.has(field) ? "Verified · +25" : "No verified finding"));
+    coverage.appendChild(line);
+  });
+
   const counts = data.dimensions.timeline_risk.severity_counts;
   const total = counts.high + counts.medium + counts.low;
-  if (total) {
-    const stack = node("div", "risk-stack");
-    ["high", "medium", "low"].forEach((level) => {
-      const part = node("span", `risk-${level}`);
-      part.style.width = `${counts[level] / total * 100}%`;
-      stack.appendChild(part);
-    }); riskPanel.appendChild(stack);
-  } else riskPanel.appendChild(node("div", "empty-state", "No verified risks found."));
-  ["high", "medium", "low"].forEach((level) => riskPanel.appendChild(node("p", `risk-count-line severity-${level}`,
-    `${riskLabel(level)} · ${counts[level]}`)));
-  second.appendChild(riskPanel); container.appendChild(second);
-
-  const third = node("div", "health-detail-grid");
-  const coverage = node("div", "panel scope-coverage-panel");
-  coverage.appendChild(node("h3", "", "Scope evidence coverage"));
-  coverage.appendChild(node("p", "chart-note", "Four verified planning sections determine Scope Clarity"));
-  const grid = node("div", "coverage-grid");
-  const covered = new Set(data.dimensions.scope_clarity.verified_fields);
-  ["goals", "milestones", "deliverables", "responsibilities"].forEach((field, index) => {
-    const tile = node("div", `coverage-tile ${covered.has(field) ? "is-covered" : ""}`);
-    tile.append(node("span", "coverage-index", `0${index + 1}`),
-      node("strong", "", field[0].toUpperCase() + field.slice(1)),
-      node("span", "coverage-state", covered.has(field) ? "Verified · +25" : "No verified finding"));
-    grid.appendChild(tile);
-  }); coverage.appendChild(grid); third.appendChild(coverage);
-  const deductions = node("div", "panel deduction-panel");
-  deductions.appendChild(node("h3", "", "Pressure on delivery"));
-  deductions.appendChild(node("p", "chart-note", "Point deductions from verified findings"));
-  [["High risks", counts.high, 30], ["Moderate risks", counts.medium, 15], ["Low risks", counts.low, 5],
-    ["Blockers", data.dimensions.blockers.verified_blockers, 25],
-    ["Pending decisions", data.dimensions.blockers.verified_pending_decisions, 10]]
-    .forEach(([label, count, rate]) => deductions.appendChild(chartRow(label, count * rate, 100, ` points · ${count} × ${rate}`)));
-  deductions.appendChild(node("p", "chart-note", "Timeline and Blocker Health each start at 100 and cannot go below 0."));
-  third.appendChild(deductions); container.appendChild(third);
+  const deductions = chartPanel("Delivery deductions",
+    `${total} verified risk${total === 1 ? "" : "s"} · Each dimension starts at 100 and stops at zero.`, "deduction-panel");
+  const { verified_blockers, verified_pending_decisions } = data.dimensions.blockers;
+  const rows = [["High risks", counts.high, 30], ["Moderate risks", counts.medium, 15],
+    ["Low risks", counts.low, 5], ["Blockers", verified_blockers, 25],
+    ["Pending decisions", verified_pending_decisions, 10]];
+  rows.forEach(([label, count, rate]) => {
+    const line = node("div", "penalty-line");
+    const points = count * rate;
+    const track = node("div", "portal-chart-track");
+    const fill = node("span", "portal-chart-fill");
+    fill.style.width = `${Math.min(points, 100)}%`;
+    track.appendChild(fill);
+    line.append(node("span", "", label), node("small", "", `${count} × ${rate}`), track,
+      node("strong", "", `${points} pts`));
+    deductions.appendChild(line);
+  });
+  detailsGrid.append(coverage, deductions);
+  container.appendChild(detailsGrid);
 
   const evidence = node("div", "panel health-evidence");
   evidence.appendChild(node("h3", "", "How this score was calculated"));
   Object.entries(data.dimensions).forEach(([key, dim]) => {
     const details = node("details");
-    details.appendChild(node("summary", "", `${labels[key]} · ${dim.score}/100`));
+    details.appendChild(node("summary", "", `${dimensionLabels[key]} · ${dim.score}/100`));
     const list = node("ul");
     (dim.drivers || []).forEach((driver) => {
       const item = node("li", "", `${driver.description} · ${driver.source || "source not stated"}`);
@@ -880,22 +1306,56 @@ function initHealth() {
     const select = document.getElementById("industrySelect");
     select.value = cached.industry_detection === "manual" ? cached.industry : "auto";
     renderHealthPage(cached);
-  } else document.getElementById("scoreHealthResults").appendChild(
-    node("div", "empty-state", "Calculate after uploading documents to see your project health dashboard."));
+    if (!cached.analysis) showStatus(status, "Recalculate health to include the document breakdown.");
+  } else {
+    const preview = node("section", "health-summary health-preview");
+    const intro = node("div");
+    intro.append(node("h3", "", "Weighted health"), node("strong", "", "Awaiting calculation"));
+    const meter = node("div", "health-meter");
+    meter.setAttribute("aria-hidden", "true");
+    const explanation = node("div");
+    explanation.append(node("h3", "", "How to get a score"),
+      node("span", "", "Upload project documents, then calculate health. At least one scope section needs verified evidence."));
+    preview.append(intro, meter, explanation);
+    const results = document.getElementById("scoreHealthResults");
+    results.appendChild(preview);
+    request(projectPath("/documents")).then(documents => {
+      if (!preview.isConnected || !documents.length) return;
+      const chunks = documents.reduce((sum, doc) => sum + doc.chunks, 0);
+      const inventory = chartPanel("Indexed documents",
+        `${documents.length} files · ${chunks} searchable passages. Calculate health to see the findings for each file.`, "source-chart");
+      const max = Math.max(...documents.map(doc => doc.chunks));
+      documents.forEach(doc => inventory.appendChild(chartRow(doc.filename, doc.chunks, max, " passages")));
+      results.appendChild(inventory);
+    }).catch(() => {
+      if (preview.isConnected) results.appendChild(node("p", "chart-note", "Document inventory is unavailable."));
+    });
+  }
   const button = document.getElementById("scoreHealthBtn");
   button.addEventListener("click", async () => {
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     showStatus(status, "Calculating from project documents...");
     try {
       const industry = encodeURIComponent(document.getElementById("industrySelect").value);
       const data = await request(projectPath(`/health-score?industry=${industry}`), { method: "POST" });
-      saveCache("health", data);
       renderHealthPage(data);
-      showStatus(status, "");
+      try {
+        saveCache("health", data);
+        showStatus(status, "");
+      } catch {
+        sessionStorage.removeItem(cacheKey("health"));
+        showStatus(status, "Results are visible but could not be saved in this browser.");
+      }
     } catch (error) { showStatus(status, `Scoring failed: ${error.message}`, true); }
-    finally { button.disabled = false; }
+    finally {
+      button.removeAttribute("aria-busy");
+      button.disabled = false;
+    }
   });
 }
+
+let unmountDashboardBento;
 
 function renderDashboard(data) {
   const content = document.getElementById("dashboardResults");
@@ -903,11 +1363,13 @@ function renderDashboard(data) {
   const count = data.document_count;
   summary.textContent = `${count} indexed document${count === 1 ? "" : "s"}`;
   document.getElementById("updateInsights").disabled = !count;
+  unmountDashboardBento?.();
   content.replaceChildren();
+  const board = node("section", "dashboard-board");
+  board.setAttribute("aria-label", data.analysis ? "Project health and findings" : "Getting started");
   if (!data.analysis) {
-    content.appendChild(node("p", "panel empty-state", count
-      ? "No saved analysis yet. Select Update insights to run the three agents."
-      : "No documents yet. Upload files in Workspace to get started."));
+    content.appendChild(board);
+    unmountDashboardBento = window.mountDashboardBento(board, { count });
     return;
   }
   summary.textContent += ` · Last analysis ${new Date(data.timestamp).toLocaleString()} · ${data.model}`;
@@ -918,28 +1380,27 @@ function renderDashboard(data) {
     }
     content.appendChild(notice);
   }
-  const { scope, risks, blockers } = data.analysis;
+  const { risks, blockers } = data.analysis;
   const { score, dimensions } = data.health;
-  const metrics = node("section", "portal-metric-grid");
-  metrics.setAttribute("aria-label", "Project health");
-  metrics.appendChild(metricCard("Overall health", score ?? "—", score == null ? "Insufficient scope evidence" : "Equal weights"));
-  for (const [key, label] of [["scope_clarity", "Scope clarity"], ["timeline_risk", "Timeline health"], ["blockers", "Blocker health"]]) {
-    metrics.appendChild(metricCard(label, dimensions?.[key].score ?? "—", "Out of 100"));
-  }
+  const scores = [
+    { label: "Overall health", value: score, detail: score == null ? "Insufficient scope evidence" : "Equal-weight average" },
+    { label: "Scope clarity", value: dimensions?.scope_clarity.score,
+      detail: dimensions ? `${dimensions.scope_clarity.verified_fields.length} of 4 sections verified` : "Awaiting scope evidence" },
+    { label: "Timeline health", value: dimensions?.timeline_risk.score,
+      detail: `Verified risks · ${verified(risks.risks).length}` },
+    { label: "Blocker health", value: dimensions?.blockers.score,
+      detail: `Blockers · ${verified(blockers.blockers).length} / Decisions · ${verified(blockers.pending_decisions).length}` },
+  ];
   const grid = node("div", "dashboard-grid");
   const order = ["high", "medium", "low"];
   const ranked = verified(risks.risks).sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
   grid.append(
     resultGroup("Top risks", ranked.slice(0, 5), i => resultCard(i.description, [i.forecast], i, i.severity)),
-    resultGroup("Actions", verified(blockers.action_items), i => resultCard(i.task, [i.owner, i.due_date, i.status], i)),
-    resultGroup("Pending decisions", verified(blockers.pending_decisions), i => resultCard(i.description, [i.needs_input_from], i)),
-    resultGroup("Blockers", verified(blockers.blockers), i => resultCard(i.description, [i.affected_work, i.owner], i)),
-    resultGroup("Goals", verified(scope.goals), i => resultCard(i.description, [], i)),
-    resultGroup("Milestones", verified(scope.milestones), i => resultCard(i.name, [i.due_date], i)),
-    resultGroup("Deliverables", verified(scope.deliverables), i => resultCard(i.name, [i.description], i)),
-    resultGroup("Responsibilities", verified(scope.responsibilities), i => resultCard(i.person, [i.role_or_task], i))
+    resultGroup("Actions", verified(blockers.action_items), i => resultCard(i.task, [i.owner, i.due_date, i.status], i))
   );
-  content.append(metrics, grid);
+  const charts = [findingsMap(data.analysis), workChart(blockers)];
+  content.append(board, grid);
+  unmountDashboardBento = window.mountDashboardBento(board, { scores, charts });
 }
 
 function initDashboard() {
@@ -947,6 +1408,7 @@ function initDashboard() {
   const status = document.getElementById("dashboardStatus");
   async function load(refresh) {
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     showStatus(status, refresh ? "Updating insights…" : "Loading saved analysis…");
     try {
       const data = refresh
@@ -957,6 +1419,8 @@ function initDashboard() {
     } catch (error) {
       showStatus(status, error.message, true);
       button.disabled = false;
+    } finally {
+      button.removeAttribute("aria-busy");
     }
   }
   button.addEventListener("click", () => load(true));

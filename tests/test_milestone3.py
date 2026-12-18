@@ -156,10 +156,13 @@ def test_milestone3_api_routes_are_offline(tmp_path, monkeypatch):
     assert docs.status_code == 200 and docs.json()["user_stories"][0]["verified"]
     health = client.post("/projects/m3/health-score")
     assert health.status_code == 200 and health.json()["score"] == 75
+    assert health.json()["documents"][0]["filename"] == "proposal.txt"
+    assert health.json()["analysis"]["scope"]["goals"] == [{"verified": True}]
     assert client.post("/projects/m3/health-score?industry=education").json()["industry"] == "education"
     assert client.post("/projects/m3/health-score?industry=unknown").status_code == 400
     answer = client.post("/projects/m3/ask", json={"question": QUOTE})
     assert answer.status_code == 200 and answer.json()["grounded"]
     assert client.post("/projects/m3/ask", json={"question": ""}).status_code == 422
     assert client.post("/projects/empty/documentation").json()["not_found"]
-    assert client.post("/projects/empty/health-score").json()["score"] is None
+    empty = client.post("/projects/empty/health-score").json()
+    assert empty["score"] is None and empty["documents"] == [] and empty["analysis"] == {}
