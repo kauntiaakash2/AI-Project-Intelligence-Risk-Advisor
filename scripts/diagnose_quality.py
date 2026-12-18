@@ -10,16 +10,16 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.eval_retrieval import AGENTS, SECTIONS, contains, estimate, parser_for, run
-from app.agents.base import _norm
+from app.agents.evidence import norm as _norm
+from app.rag.context import compact, task_rows
+from scripts.live import confirm
 from app.agents.evidence import consolidate
 from app.agents.llm import get_llm
 
 
 def check_live(args, calls):
     if args.live:
-        print(f"Planned LLM calls: {calls} (validation and provider retries may add attempts)", flush=True)
-        if not args.yes:
-            raise SystemExit("Confirm with --live --yes before sending document excerpts.")
+        confirm(args, calls)
         return get_llm()
 
 
@@ -29,6 +29,7 @@ class Script:
     def __init__(self, facts, noise=None):
         self.facts = facts
         self.noise = noise
+        self.hybrid = False
         self.calls = []
 
     def generate(self, system, prompt):
@@ -42,6 +43,11 @@ class Script:
                      "responsibilities": "role_or_task"}.get(section, "description")
             item = {k: v for k, v in f.items() if k != "section"}
             item[title] = f["evidence"]
+            for hit in self.hits:
+                if self.hybrid and contains(f, [hit]) and task_rows(hit):
+                    for raw, table in zip(hit["text"].splitlines(), compact(hit).splitlines()[1:]):
+                        if _norm(f["evidence"]) in _norm(raw):
+                            item["evidence"] = table
             if title == "role_or_task":
                 item.setdefault("person", f["evidence"].split()[0])
             result.setdefault(section, []).append(item)
@@ -54,6 +60,10 @@ class Script:
 
 def matches(f, row):
     a, b = _norm(f["evidence"]), _norm(row["evidence"])
+    if f["source"].lower().endswith(".csv") and "|" in b and ": " in a:
+        a = "|".join(cell.split(": ", 1)[-1] for cell in a.split(" | "))
+        if ": " in b:
+            b = "|".join(cell.split(": ", 1)[-1] for cell in b.split(" | "))
     return f["source"] == row["source"] and (a in b or (len(b) >= 12 and b in a))
 
 
@@ -63,7 +73,12 @@ def classify(f, hits, rows):
     matched = [(s, r) for s, r in rows if matches(f, r)]
     same = [r for s, r in matched if s == f["section"]]
     if not same:
-        return "WRONG SECTION" if matched else "EXTRACTION MISS"
+        if matched:
+            return "WRONG SECTION"
+        if any(not row["verified"] and _norm(row["evidence"]) == _norm(f["evidence"])
+               for section, row in rows if section == f["section"]):
+            return "VERIFICATION MISS"
+        return "EXTRACTION MISS"
     verified = [r for r in same if r["verified"]]
     if not verified:
         return "VERIFICATION MISS"
@@ -85,6 +100,7 @@ def extract(kb, chunks, facts, model, oracle=False, pause=0):
         if oracle:
             relevant = [f for f in facts if f["section"] in SECTIONS[cls.name]]
             hits = [c for c in chunks if any(contains(f, [c]) for f in relevant)]
+            agent.chunks = hits
             if sum(len(c["text"].split()) for c in hits) > 4000:
                 raise ValueError("Oracle too large for a single request. Use a smaller truth subset.")
         else:
@@ -92,6 +108,7 @@ def extract(kb, chunks, facts, model, oracle=False, pause=0):
         selected[cls.name] = hits
         if isinstance(model, Script):
             model.agent, model.hits = cls.name, hits
+            model.hybrid = bool(getattr(agent, "chunks", None))
         with patch.object(agent, "gather_context", return_value=hits):
             result = agent.run()
         if cls.name == "scope":
@@ -111,9 +128,16 @@ def diagnose(kb, chunks, facts, args):
         agent = next(a for a in SECTIONS if f["section"] in SECTIONS[a])
         details.append(dict(**f, agent=agent, result=classify(f, selected[agent], rows)))
     counts = Counter(d["result"] for d in details)
-    correct = sum(r["verified"] and any(s == f["section"] and matches(f, r) for f in facts)
-                  for s, r in rows)
-    return dict(model=model.model, oracle=args.oracle, details=details, counts=counts,
+    correct = sum(r["verified"] and any(s == f["section"] and matches(f, r) and
+                  classify(f, selected[f["agent"]], [(s,r)]) == "PASS" for f in details) for s,r in rows)
+    agents = {}
+    for name, sections in SECTIONS.items():
+        expected = [f for f in details if f["agent"] == name]
+        returned = [r for s,r in rows if s in sections]
+        passed = sum(f["result"] == "PASS" for f in expected)
+        agents[name] = dict(expected=len(expected), returned=len(returned), matched=passed,
+                            causes=Counter(f["result"] for f in expected))
+    return dict(model=model.model, oracle=args.oracle, agents=agents, details=details, counts=counts,
                 recall=counts["PASS"]/len(facts), precision=correct/len(rows) if rows else None,
                 verified=sum(r["verified"] for _, r in rows)/len(rows) if rows else None, tokens=sizes)
 

@@ -1,8 +1,14 @@
 """Exercise the API in-process with live credentials. Use an empty test project."""
 import argparse
 from datetime import datetime, timezone
-from pathlib import Path
 import time
+import sys
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.live import confirm, flags
 
 from fastapi.testclient import TestClient
 
@@ -131,9 +137,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--pause", type=float, default=20, help="Seconds between model-using endpoints")
+    flags(parser)
     args = parser.parse_args(argv)
     if args.pause < 0:
         parser.error("Pause must be non-negative")
+    confirm(args, 13)
     settings = get_settings()
     provider = settings.llm_provider.strip().lower()
     model = getattr(settings, provider + "_model", "unknown") if provider in ("groq", "gemini") else "unknown"

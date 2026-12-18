@@ -1,6 +1,6 @@
 # Test plan
 
-Run `python -m pytest -q` in the development environment. The automated flow uses a scripted model and isolated hash indexes. For a live check, use a fresh, disposable project with `python -m scripts.e2e_live --project demo_live --pause 20`. It consumes provider quota, uploads samples, adds and removes a test note and leaves the sample index in place. Archive `outputs/e2e_report.md` before repeating. Record the actual model beside each result. Keep intentional provider failures offline.
+Run `python -m pytest -q` in the development environment. The automated flow uses a scripted model and isolated hash indexes. For a live check, use a fresh, disposable project with `python -m scripts.e2e_live --live --yes --project demo_live --pause 20`. It consumes provider quota, uploads samples, adds and removes a test note and leaves the sample index in place. Archive `outputs/e2e_report.md` before repeating. Record the actual model beside each result. Keep intentional provider failures offline.
 
 | Area | Automated test | Manual or live check | Model | Live run result |
 |---|---|---|---|---|

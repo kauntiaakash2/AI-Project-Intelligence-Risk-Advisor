@@ -180,3 +180,109 @@ def test_stability_and_seed():
         return {"scope":{"goals":[dict(description=name,verified=True) for name in names]}}
     report = compare([result("a","b"),result("b","c")])["scope.goals"]
     assert report == {"pairwise_jaccard":[1/3],"always_present":["b"]}
+
+
+def test_window_confirmation_and_partial_failure(monkeypatch):
+    from unittest.mock import Mock
+    from fastapi.testclient import TestClient
+    from app import main
+    from app.agents.llm import AgentError
+    client = TestClient(main.app)
+    base = "/projects/window"
+    model = Mock(model="scripted")
+    model.generate.return_value = "{}"
+    monkeypatch.setattr(main,"get_llm",lambda:model)
+    for name in ("alpha","beta"):
+        client.post(base+"/documents",files={"file":(name+".txt", name+" will arrange delivery tomorrow.")})
+    assert client.get(base+"/analysis-plan").json()["calls"] == 0
+    monkeypatch.setenv("AGENT_MAX_CONTEXT_WORDS","6")
+    monkeypatch.setenv("AGENT_MAP_REDUCE","true")
+    assert client.get(base+"/analysis-plan").json() == {"windows":2,"calls":6}
+    assert client.post(base+"/analyze?confirmed_calls=3").status_code == 409
+    assert model.generate.call_count == 0
+    assert client.post(base+"/analyze?confirmed_calls=6").status_code == 200
+    old = client.get(base+"/dashboard").json()
+    assert model.generate.call_count == 6 and old["analysis"]
+    model.generate.side_effect = ["{}", AgentError("quota"), "{}"]
+    partial = client.post(base+"/analyze?partial=true").json()
+    assert partial["_failures"] == {"risks":"quota"} and "blockers" in partial
+    assert client.get(base+"/dashboard").json() == old
+    assert model.generate.call_count == 9
+
+
+def test_live_guard(capsys):
+    from scripts.live import confirm
+    from argparse import Namespace
+    for live, yes in [(False,False),(True,False),(False,True)]:
+        with pytest.raises(SystemExit):
+            confirm(Namespace(live=live,yes=yes),9)
+    assert "9" in capsys.readouterr().out
+
+
+def test_prompts_and_metrics(samples, monkeypatch):
+    from scripts.eval_retrieval import evaluate, parser_for, run
+    args = parser_for("").parse_args(["--strategy","hybrid"])
+    result = run(args, evaluate)
+    for name in ["scope","risks","blockers","documentation","assistant"]:
+        assert result[name]["tokens"] < 8000
+    assert result["scope"]["recall"] == 1 and not result["scope"]["query_matches"]
+    monkeypatch.setenv("AGENT_FULL_CONTEXT_WORDS","1")
+    report = run(args, evaluate)
+    assert len(report["scope"]["query_matches"]) >= 6
+
+
+def test_partial_coverage_and_neighbor(monkeypatch, tmp_path):
+    from app.rag.context import select
+    from app.rag.pipeline import KnowledgeBase
+    from app.agents.scope_agent import ScopeAgent
+    from scripts.eval_retrieval import Recorder
+    hits = [dict(metadata=dict(filename="a",chunk_index=i), text=str(i), chunk_id=i)
+            for i in range(4)]
+    assert [h["chunk_id"] for h in select(hits, {0:1,1:0,2:.7,3:.8},3)] == [0,2,3]
+    kb = KnowledgeBase("gaps")
+    p = tmp_path/"notes.txt"
+    p.write_text(" ".join(str(i) for i in range(200)))
+    kb.ingest_file(p)
+    monkeypatch.setenv("AGENT_MAX_CONTEXT_WORDS","100")
+    model = Recorder()
+    result = ScopeAgent(kb,model).run()
+    assert "Partial coverage" in result.not_found[-1]
+    assert "Chunks shown:" in model.prompts[0]
+
+
+def test_csv_field_boundaries_and_status_facts(samples):
+    from app.agents.evidence import verify
+    from app.agents.schemas import BlockerResult
+    from app.rag.pipeline import KnowledgeBase
+    from app.rag.context import facts
+    from datetime import date
+    kb = KnowledgeBase("tables")
+    kb.ingest_file(samples/"tasks.csv")
+    rows = kb.store.all_chunks()
+    item = dict(task="Events API",owner="Arjun",source="tasks.csv",
+                evidence="Task: Events API | Owner: Riya")
+    result = BlockerResult(action_items=[item])
+    verify(result,rows,date(2027,1,1))
+    assert result.action_items[0].verified and result.action_items[0].owner is None
+    assert facts(rows,date(2027,1,1)) == dict(
+        statuses={"done":1,"in progress":2,"not started":3},overdue=5,unowned=2)
+
+
+def test_conflict_needs_both_sources(tmp_path):
+    import json
+    from unittest.mock import Mock
+    from app.agents.assistant import answer_question
+    from app.rag.pipeline import KnowledgeBase
+    kb = KnowledgeBase("conflicting")
+    citations = []
+    for day in (12,15):
+        p = tmp_path/f"notes{day}.txt"
+        p.write_text(f"Public launch is due {day} December.")
+        kb.ingest_file(p)
+        citations.append(dict(source=p.name,evidence=p.read_text()))
+    model = Mock()
+    for count in (1,2):
+        model.generate.return_value = json.dumps(dict(conflict=True,answer="12 or 15 December.",
+                                                      citations=citations[:count]))
+        assert answer_question(kb,model,"When is launch?")["grounded"] == (count == 2)
+    assert model.generate.call_count == 2

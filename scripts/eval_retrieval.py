@@ -11,11 +11,13 @@ from unittest.mock import patch
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.live import flags
 from app.agents.assistant import answer_question
-from app.agents.base import _norm
+from app.agents.evidence import norm as _norm
+from app.rag.context import compact, bm25, task_rows
 from app.agents.documentation_agent import DocumentationAgent
 from app.agents.runner import ScopeAgent, RiskAgent, BlockerAgent
-from app.config import SUPPORTED_EXTENSIONS, get_settings
+from app.config import SUPPORTED_EXTENSIONS
 from app.rag.pipeline import KnowledgeBase
 
 AGENTS = (ScopeAgent, RiskAgent, BlockerAgent)
@@ -26,12 +28,11 @@ def parser_for(description, live=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--corpus", type=Path, default=Path("sample_docs"))
     parser.add_argument("--truth", type=Path)
-    parser.add_argument("--strategy", choices=["legacy", "hybrid"], default="legacy")
+    parser.add_argument("--strategy", choices=["legacy", "hybrid"], default="hybrid")
     parser.add_argument("--backend", choices=["hash", "sentence-transformers"], default="hash")
     parser.add_argument("--out", type=Path)
     if live:
-        parser.add_argument("--live", action="store_true")
-        parser.add_argument("--yes", action="store_true")
+        flags(parser)
         parser.add_argument("--pause", type=float, default=65)
     return parser
 
@@ -39,15 +40,17 @@ def parser_for(description, live=False):
 def run(args, evaluate):
     truth = json.loads((args.truth or args.corpus / "truth.json").read_text())
     facts = [dict(f, section=k) for k, group in truth.items() for f in group]
-    with TemporaryDirectory() as temp, patch.dict(os.environ, CHROMA_PATH=temp + "/chroma",
+    if not facts or any(f["section"] not in set.union(*SECTIONS.values()) for f in facts):
+        raise ValueError("Expected nonempty truth grouped by extraction section")
+    if getattr(args, "pause", 0) < 0:
+        raise ValueError("Pause must be non-negative")
+    with TemporaryDirectory() as temp, patch.dict(os.environ, CHROMA_PATH=temp + "/chroma", HF_HUB_OFFLINE="1",
             EMBEDDING_BACKEND=args.backend, QUERY_VERSION=args.strategy):
         kb = KnowledgeBase("evaluation")
         for path in sorted(args.corpus.iterdir()):
             if path.suffix.lower() in SUPPORTED_EXTENSIONS:
                 kb.ingest_file(path)
-        raw = kb.store.col.get(include=["documents", "metadatas"])
-        chunks = [dict(chunk_id=i, text=t, metadata=m) for i, t, m in
-                  zip(raw["ids"], raw["documents"], raw["metadatas"])]
+        chunks = kb.store.all_chunks()
         missing = [f for f in facts if not contains(f, chunks)]
         if missing:
             raise ValueError(f"Truth quotes absent from indexed chunks: {missing}")
@@ -91,12 +94,18 @@ class Recorder:
         return '{"answer":"Unknown","citations":[]}'
 
 
-def measurements(hits, facts):
-    words = sum(len(h["text"].split()) for h in hits)
+def measurements(hits, facts, hybrid=False):
+    words = sum(len((compact(h) if hybrid else h["text"]).split()) for h in hits)
     found = [f for f in facts if contains(f, hits)]
     relevant = 0
     for hit in hits:
         text = _norm(hit["text"])
+        if hybrid and task_rows(hit):
+            # A compact table row is the unit of relevance for structured data.
+            relevant += sum(len("|".join(row.values()).split())
+                            for line, row in zip(hit["text"].splitlines(), task_rows(hit))
+                            if any(contains(f, [dict(hit, text=line)]) for f in found))
+            continue
         positions = set()
         for f in found:
             if contains(f, [hit]):
@@ -118,7 +127,12 @@ def evaluate(kb, chunks, facts, args):
 
         def trace(query, k):
             hits = original(query, k)
-            contributions[query] = measurements(hits, relevant)["matched"]
+            channel = {"dense": measurements(hits, relevant)["matched"]}
+            if args.strategy == "hybrid":
+                weights = bm25([h["text"] for h in chunks], query)
+                top = sorted(range(len(chunks)), key=lambda i: -weights[i])[:k]
+                channel["lexical"] = measurements([chunks[i] for i in top if weights[i]], relevant)["matched"]
+            contributions[query] = channel
             return hits
 
         agent = cls(kb, model)
@@ -128,7 +142,7 @@ def evaluate(kb, chunks, facts, args):
                 agent.run()
         counts = {d["filename"]: sum(h["metadata"]["filename"] == d["filename"] for h in hits)
                   for d in report["documents"]}
-        report[cls.name] = dict(**measurements(hits, relevant), coverage=counts,
+        report[cls.name] = dict(**measurements(hits, relevant, args.strategy == "hybrid"), coverage=counts,
                                 query_matches=contributions, tokens=estimate(model.prompts[-1]))
     answer_question(kb, model, "Are we on track?")
     report["assistant"] = dict(tokens=estimate(model.prompts[-1]))

@@ -1,7 +1,13 @@
 """Generate drafts once and check verified coverage of the sample answer key."""
 import argparse
 import json
+import sys
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.live import confirm, flags
 
 from app.agents.documentation_agent import DocumentationAgent
 from app.agents.llm import AgentError, get_llm
@@ -51,12 +57,15 @@ def main(argv=None):
     parser.add_argument("--project", required=True)
     parser.add_argument("--truth", type=Path, default=Path("sample_docs/documentation_truth.json"))
     parser.add_argument("--out", type=Path)
+    flags(parser)
     args = parser.parse_args(argv)
     try:
         truth = json.loads(args.truth.read_text(encoding="utf-8"))
         kb = KnowledgeBase(args.project)
         if not kb.documents():
             parser.error("Upload the sample documents first.")
+        if __name__ == "__main__":
+            confirm(args, 1)
         llm = get_llm()
         drafts = DocumentationAgent(kb, llm).run().model_dump()
         report = validate(drafts, truth, llm.model)

@@ -895,3 +895,10 @@
 
 /* Prevent an in-flight anchor animation from overshooting when documents load. */
 html:has(#model-settings:target) { scroll-behavior: auto; }
+
+#runWindowsBtn {
+  grid-area: 3 / 2 / 4 / 3;
+  max-width: 100%;
+  white-space: normal;
+  margin-top: 10px;
+}

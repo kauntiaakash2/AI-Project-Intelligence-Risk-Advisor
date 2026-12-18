@@ -1,6 +1,6 @@
 """Compare saved agent output against the hand-written answer key (Milestone 2, Task 4).
 
-  python -m scripts.run_agents --project demo --out outputs/demo.json
+  python -m scripts.run_agents --live --yes --project demo --out outputs/demo.json
   python -m scripts.validate_agents outputs/demo.json sample_docs/ground_truth.json
 
 Reports, per section: expected items found (recall), extra items, and how many returned items

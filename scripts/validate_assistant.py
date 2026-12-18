@@ -2,7 +2,13 @@
 import argparse
 import json
 import time
+import sys
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.live import confirm, flags
 
 from app.agents.assistant import answer_question
 from app.agents.llm import AgentError, get_llm
@@ -41,6 +47,7 @@ def main(argv=None):
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--pause", type=float, default=0)
     parser.add_argument("--out", type=Path)
+    flags(parser)
     args = parser.parse_args(argv)
     if args.runs < 1 or args.pause < 0:
         parser.error("Use positive runs and a non-negative pause.")
@@ -49,6 +56,8 @@ def main(argv=None):
         if not kb.documents():
             parser.error("No documents indexed. Upload the sample files first.")
         questions = json.loads(args.questions.read_text(encoding="utf-8"))
+        if __name__ == "__main__":
+            confirm(args, len(questions) * args.runs)
         report = evaluate(kb, get_llm(), questions, args.runs, args.pause)
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)

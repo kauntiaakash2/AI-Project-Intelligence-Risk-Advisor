@@ -19,7 +19,7 @@ Dashboard GET <-- health calculation <-- saved snapshot <-------+
        +-------- compare saved and current document inventories
 ```
 
-FastAPI serves HTML, CSS, JavaScript and the API on one origin. The browser stores the selected project in local storage and recent results and chat in session storage. The Agents page submits individual requests and can resume a partial run. Each complete server-side analysis, including health calculation and dashboard refresh, saves a project snapshot. The dashboard can be read from a different browser using the same project ID. Neither loading a page nor indexing documents asks the LLM for an answer.
+FastAPI serves HTML, CSS, JavaScript and the API on one origin. The portal targets North Star and stores recent results and chat in session storage. Run all publishes a complete snapshot. With partial=true successful sections can be inspected even after a provider error. Partial and individual runs do not replace the snapshot. The dashboard can be read from a different browser using the same project ID. Neither loading a page nor indexing documents asks the LLM for an answer.
 
 ## Data and retrieval
 
@@ -32,17 +32,17 @@ FastAPI serves HTML, CSS, JavaScript and the API on one origin. The browser stor
 
 ## Generation and evidence
 
-Scope extracts goals, dated milestones, deliverables, exclusions and responsibilities. Risk receives scope milestones and responsibilities as context and returns severity, forecast and mitigation. Blocker extracts actions, dependencies and pending decisions. Documentation generates stories with acceptance criteria, a risk register and actions.
+Scope extracts goals, dated milestones, deliverables, exclusions and responsibilities. Risk receives JSON scope context. Code derives severity and category. The model proposes forecast and mitigation. Blocker extracts actions, dependencies and pending decisions. Documentation generates stories with acceptance criteria, a risk register and actions.
 
-Each agent retrieves multiple queries, retains each chunk's best similarity, fits the highest scoring chunks into a word budget while keeping at least one available chunk, then orders excerpts by file and index. Pydantic validates JSON with one correction attempt. Verification ignores model-provided flags and checks each quote against a retrieved chunk of the named file. Quotes must contain at least eight characters after whitespace and case normalization. The dashboard displays verified items only. A matching quote cannot prove that the interpretation or forecast follows from it.
+Hybrid selection includes small projects in full and combines vector and BM25 ranks for larger ones. See [the architecture](ARCHITECTURE.md) for details. Pydantic validates JSON with one correction attempt. Verification ignores model-provided flags and checks each quote against a retrieved chunk of the named file. Quotes must contain 20–200 characters after whitespace and case normalization. A matched table row may use the compact representation. The dashboard displays verified items only. A matching quote cannot prove that the interpretation or forecast follows from it.
 
-The assistant uses the previous user question to clarify retrieval and up to six recent turns for conversational context. Only retrieved text can support a citation. When no source and quote pair passes verification the assistant declines to assert an answer. Check each claim against its citations, especially for answers with several claims.
+The assistant uses the previous user question to clarify retrieval and up to six recent turns for conversational context. Only retrieved text can support a citation. When any citation fails verification the assistant declines to assert an answer. Check each claim against its citations, especially for answers with several claims.
 
 ## Project health and snapshots
 
 Scope clarity awards 25 points for each verified category among goals, milestones, deliverables and responsibilities. Without scope evidence the score is unavailable. Timeline health starts at 100 and subtracts 30, 15 or 5 per verified high, medium or low risk. Blocker health starts at 100 and subtracts 25 per verified blocker and 10 per verified pending decision. Penalties stop at zero. Dashboard health is the rounded arithmetic mean. Health also provides a weighted score using the selected profile or keyword matches in verified findings. Industry targets are internal planning thresholds. They do not represent peer measurements.
 
-The server captures the inventory before generation and writes the complete result, UTC time, model, file metadata and sorted document IDs to a temporary sibling file. Atomic replacement publishes `<parent of CHROMA_PATH>/insights/<project>/analysis.json`. A failed agent leaves the previous snapshot intact. Dashboard reads compare filenames and IDs to classify additions, removals and replacements. Changes during a run can make its result immediately stale. Refresh regenerates the analysis over the current index. The agent pause applies only to explicit dashboard refresh. Avoid concurrent writes to a project because the last completed save wins.
+The server captures the inventory before generation and writes the complete result, UTC time, model, file metadata and sorted document IDs to a temporary sibling file. Atomic replacement publishes `<parent of CHROMA_PATH>/insights/<project>/analysis.json`. A failed agent leaves the previous snapshot intact. Dashboard reads compare filenames and IDs to classify additions, removals and replacements. Changes during a run can make its result immediately stale. Refresh regenerates the analysis over the current index. The pause applies to dashboard refresh, the portal's Run all, window analysis and the agent CLI. Avoid concurrent writes to a project because the last completed save wins.
 
 ## HTTP API
 
@@ -57,6 +57,7 @@ The server captures the inventory before generation and writes the complete resu
 | POST | `/projects/{project_id}/query` | Query |
 | GET | `/projects/{project_id}/dashboard` | Project Dashboard |
 | POST | `/projects/{project_id}/insights/refresh` | Refresh Insights |
+| GET | `/projects/{project_id}/analysis-plan` | Preview optional window count and model calls |
 | POST | `/projects/{project_id}/analyze` | Analyze |
 | POST | `/projects/{project_id}/documentation` | Generate Documentation |
 | POST | `/projects/{project_id}/health-score` | Project Health Score |
@@ -83,12 +84,13 @@ Environment variables override local dotenv values. The following runtime defaul
 | GROQ_MODEL | openai/gpt-oss-120b | Selected Groq model |
 | GEMINI_API_KEY | empty | Optional provider credential |
 | GEMINI_MODEL | gemini-3.7-flash | Selected Gemini model |
+| AGENT_MAP_REDUCE | false | Offer explicit, confirmed window analysis |
 | QUERY_VERSION | hybrid | Use legacy for the original retrieval strategy |
-| FULL_CONTEXT_WORDS | 1200 | Configured via AGENT_FULL_CONTEXT_WORDS, bounded by context cap |
+| AGENT_FULL_CONTEXT_WORDS | 1200 | Configured via AGENT_FULL_CONTEXT_WORDS, bounded by context cap |
 | INDEX_VERSION | 2 | Chunk metadata revision |
-| LEXICAL | true | AGENT_LEXICAL enables BM25 |
-| MMR | true | AGENT_MMR diversifies passages |
-| SIMILARITY_FLOOR | -1 | AGENT_SIMILARITY_FLOOR, no dense cutoff by default |
+| AGENT_LEXICAL | true | AGENT_LEXICAL enables BM25 |
+| AGENT_MMR | true | AGENT_MMR diversifies passages |
+| AGENT_SIMILARITY_FLOOR | -1 | AGENT_SIMILARITY_FLOOR, no dense cutoff by default |
 | AGENT_K_PER_QUERY | 3 | Hits per retrieval query |
 | AGENT_MAX_CONTEXT_WORDS | 1200 | Retrieved word budget |
 | INSIGHTS_AGENT_PAUSE_SECONDS | 0 | Template recommends 20 seconds between refresh agents |

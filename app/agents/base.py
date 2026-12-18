@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.rag.context import QUERY_VERSION, QUERIES, context, format_hits
 from app.rag.pipeline import KnowledgeBase
 
-from app.agents.evidence import verify, canonicalize, norm as _norm
+from app.agents.evidence import verify, canonicalize
 from app.agents.prompts import system
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ class BaseAgent:
     def __init__(self, kb: KnowledgeBase, llm: LLMClient,
                  k_per_query: int | None = None, today: dt.date | None = None):
         self.kb, self.llm = kb, llm
+        self.chunks = None
         self.k = k_per_query or get_settings().agent_k_per_query
         self.today = today or dt.date.today()
 
@@ -96,14 +97,15 @@ class BaseAgent:
         verify(result, hits, self.today)
 
     # ---- main entry ----
-    def run(self) -> BaseModel:
-        if not hasattr(self, "chunks"):
-            self.chunks = None
-        hits = self.gather_context()
+    def run(self, *, window=None) -> BaseModel:
+        if window is None:
+            hits = self.gather_context()
+        else:
+            self.chunks = hits = window
         if not hits:
             return self.result_model(not_found=["No documents have been indexed for this project."])
 
-        chunks = getattr(self, "chunks", None)
+        chunks = self.chunks
         context = (format_hits(hits, chunks, self.name in ("risks", "blockers"), self.today)
                    if chunks is not None else self.format_context(hits))
         prompt = self.build_prompt(context)

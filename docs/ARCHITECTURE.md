@@ -50,14 +50,14 @@ Oversized uploads return HTTP 413 and the partial file is removed. Uploaded file
 
 | Decision | Choice | Reason |
 |---|---|---|
-| Chunk size | 200 words, 30-word overlap | Fits one idea per chunk; overlap prevents cutting a sentence's context |
+| Chunk size | Hybrid up to 96 body words plus up to 16 overlap, CSV up to 72 without overlap | Fits one idea per chunk; overlap prevents cutting a sentence's context |
 | Chunk boundaries | Paragraph-aware; CSV rows never split | Rows lose meaning if cut |
 | Embedding model | `all-MiniLM-L6-v2` (local, 384-d) | Free, offline after first download, good enough for English project docs |
 | Fallback embedder | Hash embedder (`EMBEDDING_BACKEND=hash`) | Offline tests only |
 | Vector store | ChromaDB persistent, cosine | Zero setup; swap-able behind `VectorStore` |
 | Isolation | One collection per project id | Projects never see each other's data |
 | Re-upload | Same bytes -> same doc_id -> old chunks replaced | Idempotent, no duplicates |
-| Retrieval | Top-k cosine similarity, score = 1 - distance | Simple baseline; reranking can come later |
+| Retrieval | Full or hybrid for agents, cosine similarity for direct search | Preserve file coverage and exact terms |
 
 Uploading changed content under an existing filename removes that filename's older indexed versions. Retrieval also removes duplicate hits with the same filename and text after whitespace is collapsed.
 
@@ -74,7 +74,7 @@ Uploading changed content under an existing filename removes that filename's old
 | POST | `/projects/{id}/query` | `{query, k}` -> top-k chunks with metadata and score |
 | POST | `/projects/{id}/analyze` | Run all agents or one selected agent |
 | POST | `/projects/{id}/documentation` | Generate grounded user stories, risk register and action items |
-| POST | `/projects/{id}/health-score` | Run agents and compute a deterministic health heuristic |
+| POST | `/projects/{id}/health-score` | Reuse current analysis, run agents on missing or stale data |
 | POST | `/projects/{id}/ask` | Answer a project question with checked source citations |
 | GET | `/settings/llm` | Read active LLM settings and masked key status |
 | PUT | `/settings/llm` | Update LLM provider, key, or model |
@@ -107,16 +107,26 @@ return "not found" rather than guess; validate JSON against the schema and retry
 - `scripts/validate_agents.py` scores output against `sample_docs/ground_truth.json` (recall, extra items, unverified evidence).
 
 ## 10. Milestone 3 implementation notes
-- `DocumentationAgent` uses the shared retrieval and JSON validation loop. Drafts contain user stories, risk-register entries, and action items. A quote is verified only against the named source file. Unsupported details are left empty or recorded in `not_found`.
+- `DocumentationAgent` uses the shared retrieval and JSON validation loop. Drafts contain user stories, risk-register entries, and action items. A quote is verified only against the named source file. Drafted fields are suggestions. Owners and dates require source support.
 - The health scorer uses only `verified` findings. Scope clarity awards 25 points for each of four populated scope sections. Timeline risk starts at 100 and subtracts 30/15/5 for each high/medium/low risk. Blockers start at 100 and subtract 25 per blocker and 10 per pending decision. Each dimension is clamped to 0–100; the general score is their rounded mean. With no verified scope evidence it reports insufficient evidence instead of a score. This is a heuristic, not a forecast.
 - An optional `industry` query parameter selects a general, software, education, healthcare, finance or commerce planning profile. `auto` detects a profile from verified findings. Each profile weights the three dimensions and supplies internal planning targets. The API returns weighted score, target, dimension gaps and evidence drivers so the web dashboard can explain the calculation. These targets are authored heuristics, not measured industry peer benchmarks.
-- The assistant retrieves chunks for the current question and recent user context, then asks the LLM for JSON with source quotes. Code accepts a citation only when that exact source file contains the quote in a retrieved chunk. If none are verified, the assistant declines to assert an answer. Conversation history can clarify a question but is never treated as evidence.
+- The assistant retrieves chunks for the current question and recent user context, then asks the LLM for JSON with source quotes. Code accepts a citation only when that exact source file contains the quote in a retrieved chunk. If any citation fails verification, the assistant declines to assert an answer. Conversation history can clarify a question but is never treated as evidence.
 - Offline scripted-LLM tests exercise retrieval and citations over the sample PDF, DOCX, TXT and CSV files. Live-model accuracy and relevance for Milestone 3 remain unmeasured.
 
 The primary Groq model is `openai/gpt-oss-120b`. Select the backup `openai/gpt-oss-20b` manually. Scores from different models are not comparable.
 
 ## 11. Milestone 4 dashboard
 
-Complete server analysis and health runs save a project snapshot beside Chroma. Individual Agents page requests remain in browser session storage. Dashboard reads compare saved document IDs and filenames against the index. Upload, replacement and deletion update search immediately without calling the model. The dashboard marks older evidence as stale until an explicit full run succeeds. **Update insights** runs scope, risk and blocker in order with an optional delay. A temporary file and atomic replacement preserve the previous result on provider failure.
+Successful full runs save a snapshot beside Chroma. Health reuses it while current. Individual Agents page requests remain in browser session storage. Dashboard reads compare saved document IDs and filenames against the index. Upload, replacement and deletion update search immediately without calling the model. The dashboard marks older evidence as stale until an explicit full run succeeds. **Update insights** runs scope, risk and blocker in order with an optional delay. A temporary file and atomic replacement preserve the previous result on provider failure.
 
 See [technical documentation](TECHNICAL_DOCUMENTATION.md) for the persistence format, [test plan](TEST_PLAN.md) for coverage and [demo script](DEMO_SCRIPT.md) for the walkthrough.
+
+## Quality pass
+
+`QUERY_VERSION=legacy` retains max-similarity selection and original indexing. Hybrid indexing prefixes embeddings with filename, inferred type and available page. Chroma retains the original evidence and version metadata. The agent receives a compact task header per chunk with visible blanks. An upload warning surfaces older metadata. Use the [reindex instructions](../README.md#retrieval-and-answer-quality) to rebuild from originals.
+
+Small projects bypass vector queries. For large projects each [versioned query](PROMPTS.md) contributes a cosine list and optional BM25 list. Reciprocal rank fusion sums 1/(60 + rank). A lexical tie-breaker preserves distinctions below the cutoff. Reserve the highest-ranked passage per file, shortening excerpts if necessary. MMR discounts maximum token-set overlap by 0.35, then adds a neighboring passage if it fits. Coverage and omissions travel with the context. Header and task fact overhead are additional to the body budget. Reading all chunks for lexical scoring trades memory for coverage.
+
+`GET /projects/{id}/analysis-plan` previews optional exhaustive analysis. It never invokes generation. Only a POST with matching `confirmed_calls` runs the windows. Each agent processes each window sequentially. Code merges results using the same evidence and duplicate checks. Window-local absence notes can disagree. A changed window count requires reconfirmation. The normal portal uses one full request with `partial=true` and keeps successful sections on failure. Only complete runs replace the server snapshot.
+
+The [prompt reference](PROMPTS.md) documents classification, field validation and suggestion flags. Saved evidence is checked against indexed chunks before reuse. No response cache is active. The fixed Groq seed and temperature aid comparison but cannot guarantee identical model output.

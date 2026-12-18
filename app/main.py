@@ -15,7 +15,7 @@ from app.agents.llm import AgentError, LLMConfigError, get_llm
 from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
 from app.agents.health import score_project_health
-from app.agents.runner import run_agents
+from app.agents.runner import run_agents, plan_windows, AGENT_NAMES
 from app.agents.schemas import DocumentationResult, ScopeResult
 from app.insights import dashboard, save_analysis
 from app.ingestion.parsers import IngestionError
@@ -141,14 +141,16 @@ def project_dashboard(project_id: ProjectId):
     return dashboard(KnowledgeBase(project_id))
 
 
-def _full_analysis(kb, llm, *, refresh=False, documents=None):
+def _full_analysis(kb, llm, *, refresh=False, documents=None, windows=None, partial=False):
     if documents is None:
         documents = kb.documents()
     if refresh and not documents:
         raise HTTPException(400, "Upload documents before updating insights.")
     options = {"pause": get_settings().insights_agent_pause_seconds} if refresh else {}
+    if windows or partial:
+        options.update(windows=windows, partial=partial, pause=get_settings().insights_agent_pause_seconds)
     analysis = run_agents(kb, llm, **options)
-    if documents:
+    if documents and "_failures" not in analysis:
         save_analysis(kb.project_id, documents, analysis, llm)
     return analysis
 
@@ -165,14 +167,30 @@ def refresh_insights(project_id: ProjectId):
         raise HTTPException(502, str(exc))
 
 
+@app.get("/projects/{project_id}/analysis-plan")
+def analysis_plan(project_id: ProjectId):
+    try:
+        windows = plan_windows(KnowledgeBase(project_id))
+    except AgentError as exc:
+        raise HTTPException(409, str(exc))
+    return {"windows": len(windows), "calls": len(windows) * len(AGENT_NAMES)}
+
+
 @app.post("/projects/{project_id}/analyze")
-def analyze(project_id: ProjectId, agent: str = "all", body: AnalyzeRequest | None = None):
+def analyze(project_id: ProjectId, agent: str = "all", body: AnalyzeRequest | None = None,
+            confirmed_calls: int | None = None, partial: bool = False):
     """Run the Milestone 2 agents. agent = all | scope | risks | blockers"""
     try:
-        llm = get_llm()
         kb = KnowledgeBase(project_id)
+        if confirmed_calls is not None:
+            documents = kb.documents()
+            windows = plan_windows(kb)
+            if agent != "all" or not windows or confirmed_calls != len(windows) * len(AGENT_NAMES):
+                raise HTTPException(409, "Review and confirm the current analysis plan first.")
+            return _full_analysis(kb, get_llm(), windows=windows, documents=documents)
+        llm = get_llm()
         if agent == "all":
-            return _full_analysis(kb, llm)
+            return _full_analysis(kb, llm, partial=partial)
         return run_agents(kb, llm, which=agent,
                           scope=body.scope if body else None)
     except LLMConfigError as exc:

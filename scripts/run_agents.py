@@ -1,8 +1,8 @@
 """Run the Milestone 2 agents on an indexed project.
 
-  python -m scripts.run_agents --project demo                    # all agents
-  python -m scripts.run_agents --project demo --agent risks
-  python -m scripts.run_agents --project demo --out outputs/demo.json
+  python -m scripts.run_agents --live --yes --project demo                    # all agents
+  python -m scripts.run_agents --live --yes --project demo --agent risks
+  python -m scripts.run_agents --live --yes --project demo --out outputs/demo.json
 Needs the selected provider key, and documents already ingested for the project.
 """
 import argparse
@@ -10,8 +10,14 @@ import json
 import sys
 from pathlib import Path
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.live import confirm, flags
+
 from app.agents.llm import AgentError, get_llm
-from app.agents.runner import run_agents
+from app.agents.runner import run_agents, plan_windows
+from app.config import get_settings
 from app.rag.pipeline import KnowledgeBase
 
 
@@ -36,11 +42,18 @@ def main() -> int:
     ap.add_argument("--project", required=True)
     ap.add_argument("--agent", default="all", choices=["all", "scope", "risks", "blockers"])
     ap.add_argument("--out")
+    ap.add_argument("--map-reduce", action="store_true", help="Analyze every window when enabled")
+    flags(ap)
     a = ap.parse_args()
     try:
         kb = KnowledgeBase(a.project)
+        windows = plan_windows(kb) if a.map_reduce else None
+        if a.map_reduce and not windows:
+            ap.error("Set AGENT_MAP_REDUCE=true and index documents first.")
+        if __name__ == "__main__" or a.map_reduce:
+            confirm(a, (3 if a.agent == "all" else 1) * (len(windows) if windows else 1))
         llm = get_llm()
-        result = run_agents(kb, llm, which=a.agent)
+        result = run_agents(kb, llm, which=a.agent, windows=windows, pause=get_settings().insights_agent_pause_seconds)
     except (AgentError, ValueError) as exc:
         print(f"Error: {exc}")
         return 1

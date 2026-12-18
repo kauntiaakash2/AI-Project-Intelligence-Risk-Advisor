@@ -782,47 +782,43 @@ function renderAgentPage() {
   renderAgentFindings(document.getElementById("agentFindings"), analysis);
 }
 
-async function runAgents(which, statusTarget) {
+async function runAgents(which, statusTarget, confirmedCalls = null) {
   const runAll = document.getElementById("runAllAgentsBtn");
   if (which === "all") runAll.setAttribute("aria-busy", "true");
-  const buttons = document.querySelectorAll("#runAllAgentsBtn, .agent-run-btn");
+  const buttons = document.querySelectorAll("#runAllAgentsBtn, #runWindowsBtn, .agent-run-btn");
   buttons.forEach((button) => { button.disabled = true; });
   let analysis = readCache("analysis", {});
   const wanted = which === "all" ? analysisAgents : [which];
-  const failures = [];
-  // A full run should never send an older scope to the risk agent.
-  let scope = which === "all" ? null : analysis.scope;
   try {
-    for (const [index, agent] of wanted.entries()) {
-      const name = agent === "risks" ? "risk" : agent === "blockers" ? "blocker" : agent;
-      showStatus(statusTarget, `Running ${name} agent (${index + 1} of ${wanted.length})...`);
-      const options = { method: "POST" };
-      if (agent === "risks" && scope) {
-        options.headers = { "Content-Type": "application/json" };
-        options.body = JSON.stringify({ scope });
-      }
-      try {
-        setAgentStatus(agent, "running");
-        const result = await request(projectPath(`/analyze?agent=${encodeURIComponent(agent)}`), options);
-        if (agent === "scope") scope = result.scope;
-        analysis = { ...analysis, ...result };
-        saveCache("analysis", analysis);
-        sessionStorage.removeItem(cacheKey("health"));
-        if (pageName === "agents") renderAgentPage();
-      } catch (error) {
-        setAgentStatus(agent, readCache("analysis", {})[agent] ? "done" : "idle");
-        failures.push(`${name} agent failed: ${error.message}`);
-      }
+    wanted.forEach(agent => setAgentStatus(agent, "running"));
+    showStatus(statusTarget, "Running analysis...");
+    const options = { method: "POST" };
+    if (which === "risks" && analysis.scope) {
+      options.headers = { "Content-Type": "application/json" };
+      options.body = JSON.stringify({ scope: analysis.scope });
     }
-    if (failures.length) {
-      const saved = wanted.length - failures.length;
-      showStatus(statusTarget, `${saved} of ${wanted.length} results updated. ${failures.join(" · ")}`, true);
-      return;
+    const params = new URLSearchParams({ agent: which });
+    if (confirmedCalls !== null) params.set("confirmed_calls", confirmedCalls);
+    else if (which === "all") params.set("partial", "true");
+    const { _failures = {}, ...results } = await request(projectPath(`/analyze?${params}`), options);
+    analysis = { ...analysis, ...results };
+    saveCache("analysis", analysis);
+    sessionStorage.removeItem(cacheKey("health"));
+    const failed = Object.entries(_failures);
+    if (failed.length) {
+      const reasons = failed.map(([name, message]) => `${name} agent failed: ${message}`);
+      showStatus(statusTarget, `${Object.keys(results).length} of ${wanted.length} results updated. ${reasons.join(" · ")}`, true);
+    } else {
+      showStatus(statusTarget, "Analysis complete. Unconfirmed findings need review.");
     }
-    showStatus(statusTarget, "Analysis complete. Unconfirmed findings need review.");
+  } catch (error) {
+    showStatus(statusTarget, error.message, true);
   } finally {
+    renderAgentPage();
     runAll.removeAttribute("aria-busy");
     buttons.forEach((button) => { button.disabled = false; });
+    const windows = document.getElementById("runWindowsBtn");
+    if (windows) windows.disabled = false;
   }
 }
 
@@ -831,6 +827,19 @@ function initAgents() {
   banner.hidden = false;
   banner.className = "status-inline";
   document.getElementById("runAllAgentsBtn").addEventListener("click", () => runAgents("all", banner));
+  request(projectPath("/analysis-plan")).then(plan => {
+    if (plan.windows <= 1) return;
+    const button = node("button", "btn btn-outline", `Analyze all windows · ${plan.calls} model calls`);
+    button.id = "runWindowsBtn";
+    const runAll = document.getElementById("runAllAgentsBtn");
+    button.disabled = runAll.disabled;
+    runAll.after(button);
+    button.addEventListener("click", () => {
+      if (window.confirm(`Send ${plan.windows} windows for ${plan.calls} model calls? Retries may use extra quota.`)) {
+        runAgents("all", banner, plan.calls);
+      }
+    });
+  }).catch(error => showStatus(banner, error.message, true));
   document.querySelectorAll(".agent-run-btn").forEach((button) =>
     button.addEventListener("click", () => runAgents(button.dataset.agent, banner)));
   renderAgentPage();

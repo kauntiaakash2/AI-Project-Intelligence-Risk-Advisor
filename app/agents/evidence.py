@@ -3,7 +3,7 @@ import re
 from datetime import date, datetime
 
 from app.agents.schemas import EvidenceItem, Risk
-from app.rag.context import compact
+from app.rag.context import compact, task_rows
 
 
 def norm(text):
@@ -31,8 +31,13 @@ def iso(value):
 def classify_risk(item, today):
     item.suggested_severity = item.severity
     text = norm(item.evidence)
+    if item.verified and not item.due_date and "due_date" not in item.field_unverified and (due := re.search(r"\b\d{4}-\d{2}-\d{2}\b", text)):
+        if "due" in text or "|" in text:
+            item.due_date_iso = iso(due.group())
+            item.due_date = item.due_date_iso
+    closed = norm(item.status or "") in ("done", "completed", "closed")
     item.overdue = bool(item.verified and item.due_date_iso and date.fromisoformat(item.due_date_iso) < today
-                        and not re.search(r"\b(done|completed|closed)\b", text))
+                        and not closed and not re.search(r"\b(done|completed|closed)\b", text))
     item.has_owner = bool(item.owner)
     dated = bool(re.search(r"\b(milestone|launch|deadline|release)\b", text) and
                  (item.due_date_iso or re.search(r"\d{4}-\d\d-\d\d|\d+ (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", text)))
@@ -61,6 +66,13 @@ def verify(result, hits, today):
             item.drafted = False
             item.drafted_fields = []
             text = norm(hit["text"]) if hit else ""
+            if hit and task_rows(hit):
+                # Avoid taking a different task's owner or due date from the same table.
+                quote = norm(item.evidence)
+                for raw, table in zip(hit["text"].splitlines(), compact(hit).splitlines()[1:]):
+                    if quote in norm(raw) or quote in norm(table):
+                        text = norm(raw)
+                        break
             for field in ("owner", "person", "due_date", "needs_input_from", "status"):
                 value = getattr(item, field, None)
                 if value is not None and (not value.strip() or not re.search(
@@ -88,6 +100,8 @@ def title(item):
 
 def same_issue(a, b):
     if a.get("conflict") or b.get("conflict"):
+        return False
+    if a.get("owner") and b.get("owner") and a["owner"] != b["owner"]:
         return False
     if a.get("due_date") and b.get("due_date") and a["due_date"] != b["due_date"]:
         return False

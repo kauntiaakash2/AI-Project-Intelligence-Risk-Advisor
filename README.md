@@ -60,9 +60,9 @@ You can also set the provider, key and model from the web UI instead of editing 
 uvicorn app.main:app --reload
 ```
 
-- Web UI: http://127.0.0.1:8000/ introduces dedicated Workspace, Agents, Document Generation, Health and Dashboard pages. Workspace contains project selection, uploads, indexed files and model settings. The selected project ID and current session results carry across pages.
+- Web UI: http://127.0.0.1:8000/ introduces dedicated Workspace, Agents, Document Generation, Health and Dashboard pages. Workspace contains uploads, indexed files and model settings for North Star. Current session results carry across pages.
 - Project chat: the bottom-right chat bubble is available on the landing and workflow pages. It keeps each project's conversation in the browser session, displays checked source quotes, and offers suggested questions. Click outside the panel or press Escape to close it.
-- Agents: run an individual agent to refresh its results. Run all reuses available results, saves each completed agent, and resumes missing agents after a failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
+- Agents: run an individual agent to refresh its results. Run all requests a fresh consolidated analysis. Successful sections remain available locally after a partial failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
 - Document Generation: review generated user stories, risk-register entries and action items, then download each document as Markdown.
 - API docs: http://127.0.0.1:8000/docs
 
@@ -72,7 +72,7 @@ uvicorn app.main:app --reload
 python -m scripts.make_samples            # regenerates the four sample documents
 python -m scripts.ingest_cli --project demo --add sample_docs/proposal.pdf sample_docs/srs.docx sample_docs/meeting_notes.txt sample_docs/tasks.csv --list
 python -m scripts.ingest_cli --project demo --query "Which tasks have no owner?" -k 3
-python -m scripts.run_agents --project demo --out outputs/demo.json
+python -m scripts.run_agents --live --yes --project demo --out outputs/demo.json
 python -m scripts.validate_agents outputs/demo.json sample_docs/ground_truth.json
 ```
 
@@ -129,9 +129,9 @@ All values go in `.env` (see `.env.example`).
 | `LLM_PROVIDER` | `groq` | `groq` or `gemini` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | empty, `openai/gpt-oss-120b` | Groq settings |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | empty, `gemini-3.7-flash` | Gemini settings |
-| `AGENT_K_PER_QUERY` | `3` | Chunks retrieved per search; lower it (for example 2) if you hit free-tier rate limits |
+| `AGENT_K_PER_QUERY` | `3` | Chunks retrieved per search; controls the candidate pool for larger projects |
 | `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `sentence-transformers`, `all-MiniLM-L6-v2` | Embeddings; `hash` is for offline tests only |
-| `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `200`, `30` | Chunk size and overlap |
+| `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `200`, `30` | Legacy chunk size and overlap, capped in hybrid mode |
 | `AGENT_MAX_CONTEXT_WORDS` | `1200` | Retrieved word budget, with at least one chunk when available |
 | `INSIGHTS_AGENT_PAUSE_SECONDS` | `0` | Delay between refresh agents. The sample configuration recommends 20 seconds. |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
@@ -164,7 +164,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The repository suite passed 96 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+See [the quality report](docs/QUALITY_REPORT.md) for measured test counts. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 
@@ -184,7 +184,7 @@ The health score is a 0–100 heuristic: equal parts scope clarity, timeline ris
 
 The web dashboard also shows a weighted score for a selected industry profile (general, software, education, healthcare, finance or commerce). Automatic selection uses verified document findings; the profile can be chosen manually. A radar graph compares the three dimensions with their profile targets; hover over a node or focus it with the keyboard to see the score, target and difference. Other views show weighted score contributions, scope evidence coverage, point deductions, dimension gaps, verified risk mix, and the findings behind the calculation. Targets are **internal planning thresholds**, not measured industry peer averages. Use `POST /projects/{project_id}/health-score?industry=software` to select a profile through the API.
 
-Provider errors explain invalid API keys, repeated JSON validation failures and daily token limits. Daily token limits stop immediately rather than retrying; continuing requires available provider quota. Health calculation runs the analysis agents and also consumes model quota.
+Provider errors explain invalid API keys, repeated JSON validation failures and daily token limits. Daily token limits stop immediately rather than retrying; continuing requires available provider quota. Health reuses a current saved analysis. An explicit calculation with missing or stale results can run the agents and consume quota.
 
 Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, TXT and CSV files. The 19-item answer key above measures Milestone 2 only; live model accuracy for Milestone 3 has not yet been measured.
 
@@ -203,7 +203,7 @@ Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, 
 
 ## Milestone 4
 
-Select a project in Workspace and open [Dashboard](http://127.0.0.1:8000/dashboard.html). **Update insights** runs scope, risk and blocker agents sequentially. Full API analysis and Calculate project health also save complete analyses. Individual Agents page calls, including its resumable Run all sequence, use browser session storage. These calls do not publish a complete snapshot.
+From the North Star workspace, open [Dashboard](http://127.0.0.1:8000/dashboard.html). **Update insights** runs scope, risk and blocker agents sequentially. Run all saves a complete analysis. Single-agent and partial results stay in the browser. The previous complete snapshot survives a failed run.
 
 The dashboard shows the last saved model and time, verified findings, equal-weight health and its dimensions. An upload, replacement or deletion changes retrieval immediately. Reopen Dashboard to see the changed filenames. A failed refresh leaves the previous snapshot available. Opening Dashboard and indexing files consume no LLM quota.
 
@@ -212,9 +212,9 @@ The dashboard shows the last saved model and time, verified findings, equal-weig
 Install `requirements-dev.txt`. Use the indexed sample project for the validators and a new empty project for the end-to-end flow. Each command consumes model quota. The end-to-end script runs the API in-process, uploads the samples, adds and deletes a test note and saves the observed steps to `outputs/e2e_report.md`. Archive the report before repeating. Its pause applies between model-using endpoints.
 
 ```bash
-python -m scripts.validate_assistant --project demo --runs 1 --pause 20 --out outputs/chat.json
-python -m scripts.validate_documentation --project demo --out outputs/drafts.json
-python -m scripts.e2e_live --project demo_live --pause 20
+python -m scripts.validate_assistant --live --yes --project demo --runs 1 --pause 20 --out outputs/chat.json
+python -m scripts.validate_documentation --live --yes --project demo --out outputs/drafts.json
+python -m scripts.e2e_live --live --yes --project demo_live --pause 20
 ```
 
 The assistant check scores grounded answers, refusals and keyword-bearing citations. The draft check counts verified matches, field presence and missing evidence. Review the original quotes manually. Milestone 3 and 4 live results remain **TO BE FILLED AFTER LIVE RUN**.
@@ -228,3 +228,22 @@ The Agile plan, defect tracker and unit test plan are in [`docs/project_manageme
 - [Agile_v0_1_1.xlsx](docs/project_management/Agile_v0_1_1.xlsx)
 - [Defect_Tracker_v0_1_1.xlsx](docs/project_management/Defect_Tracker_v0_1_1.xlsx)
 - [Unit_Test_Plan_v0_1_1.xlsx](docs/project_management/Unit_Test_Plan_v0_1_1.xlsx)
+
+## Retrieval and answer quality
+
+Read the [measured comparison](docs/QUALITY_REPORT.md), [prompt reference](docs/PROMPTS.md) and [architecture](docs/ARCHITECTURE.md). The default `QUERY_VERSION=hybrid` uses all small-project passages and fuses vector and BM25 rankings on larger indexes. `legacy` selects the previous chunking and ranking. The context ceiling is `AGENT_MAX_CONTEXT_WORDS`. Adjust `AGENT_FULL_CONTEXT_WORDS`, `AGENT_LEXICAL`, `AGENT_MMR` and `AGENT_SIMILARITY_FLOOR` in the environment. Defaults and comments are in `.env.example`.
+
+Run these offline checks from the repository root after installing the development requirements.
+
+```bash
+python scripts/make_large_corpus.py
+python scripts/eval_retrieval.py --strategy hybrid --corpus sample_docs_large
+python scripts/diagnose_quality.py --strategy hybrid --corpus sample_docs_large --oracle
+python scripts/stability_check.py --strategy hybrid --corpus sample_docs_large --runs 3
+```
+
+Replace `hybrid` with `legacy` for comparison. Use `--corpus DIRECTORY --truth FILE` for your own labelled project. These commands use temporary indexes. CLI tools that send excerpts to an LLM require both `--live` and `--yes`. Review the printed count before confirming. Provider retries can cost extra.
+
+Existing indexes retain their original chunk boundaries. Preview a rebuild with `python scripts/reindex.py --project northstar`. Use the same backend and add `--yes` to apply it, or point `--source` at a directory of original bytes. Rebuilds update the existing index in place. Back up Chroma first and run Update insights afterwards. Change `INDEX_VERSION` when changing embedding text.
+
+Optional exhaustive analysis is off by default. Set `AGENT_MAP_REDUCE=true` and restart the app. On Agents choose **Analyze all windows** and confirm the displayed call count. The CLI equivalent is `python -m scripts.run_agents --project northstar --map-reduce`. Repeat with `--live --yes` only if the estimate fits your quota. The normal actions stay single-pass.

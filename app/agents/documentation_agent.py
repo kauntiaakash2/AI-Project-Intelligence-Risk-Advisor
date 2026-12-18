@@ -85,11 +85,17 @@ class DocumentationAgent(BaseAgent):
                 prepare_story(story)
         for risk in result.risk_register:
             risk.generated_defaults = []
+            if not self.saved:
+                risk.severity = None
             risk.score = None
             if risk.verified:
                 prepare_risk(risk)
         if self.chunks:
             add_unowned(result, self.chunks)
+        if not self.saved:
+            for action in result.action_items:
+                if action.verified:
+                    mark(action, "task")
 
 
 def mark(item, *fields):
@@ -141,10 +147,14 @@ def prepare_story(item):
     role, feature, benefit = match.groups() if match else ("team member", item.story, "I can complete this workflow")
     if norm(role) not in norm(item.evidence):
         role = "team member"
-    item.story = f"As a {role} I want {feature} so that {benefit}"
-    criteria = list(dict.fromkeys(c.strip() for c in item.acceptance_criteria if c.strip()))
-    for check in (f"Complete {feature} with valid input and verify the result is saved.",
-                  f"Submit invalid input for {feature} and verify an error appears without saving."):
+    article = "an" if role[:1].lower() in "aeiou" else "a"
+    if not match:
+        feature = "to use " + feature
+    item.story = f"As {article} {role} I want {feature} so that {benefit}"
+    criteria = list(dict.fromkeys(c.strip() for c in item.acceptance_criteria if len(c.split()) >= 3))
+    label = feature.removeprefix("to use ").removeprefix("to ")
+    for check in (f"Complete {label} with valid input and verify the result is saved.",
+                  f"Submit invalid input for {label} and verify an error appears without saving."):
         if len(criteria) < 2:
             criteria.append(check)
     item.acceptance_criteria = criteria[:5]

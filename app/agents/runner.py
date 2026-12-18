@@ -4,7 +4,9 @@ from __future__ import annotations
 import datetime as dt
 import time
 
-from app.agents.evidence import consolidate
+from app.agents.evidence import consolidate, canonicalize
+from app.config import get_settings
+from app.rag.context import compact, order
 from app.agents.blocker_agent import BlockerAgent
 from app.agents.llm import AgentError, LLMClient
 from app.agents.risk_agent import RiskAgent
@@ -17,21 +19,56 @@ AGENT_NAMES = ("scope", "risks", "blockers")
 
 def run_agents(kb: KnowledgeBase, llm: LLMClient, which: str = "all",
                today: dt.date | None = None, scope: ScopeResult | None = None,
-               pause: float = 0) -> dict:
+               pause: float = 0, windows=None, partial=False) -> dict:
     if which != "all" and which not in AGENT_NAMES:
         raise AgentError(f"Unknown agent '{which}'. Choose from: all, {', '.join(AGENT_NAMES)}")
     wanted = AGENT_NAMES if which == "all" else (which,)
     out: dict = {}
     scope_result = scope
-    if "scope" in wanted:
-        scope_result = ScopeAgent(kb, llm, today=today).run()
-        out["scope"] = scope_result.model_dump()
-    if "risks" in wanted:
-        if out and pause > 0:
-            time.sleep(pause)
-        out["risks"] = RiskAgent(kb, llm, scope=scope_result, today=today).run().model_dump()
-    if "blockers" in wanted:
-        if out and pause > 0:
-            time.sleep(pause)
-        out["blockers"] = BlockerAgent(kb, llm, today=today).run().model_dump()
+    calls = 0
+    failures = {}
+    for cls in (ScopeAgent, RiskAgent, BlockerAgent):
+        if cls.name not in wanted:
+            continue
+        options = {"scope": scope_result} if cls is RiskAgent else {}
+        agent = cls(kb, llm, today=today, **options)
+        merged = cls.result_model()
+        try:
+            for window in windows or [None]:
+                if calls and pause > 0:
+                    time.sleep(pause)
+                calls += 1
+                result = agent.run(window=window)
+                for field, values in vars(result).items():
+                    getattr(merged, field).extend(values)
+        except AgentError as exc:
+            if not partial:
+                raise
+            failures[cls.name] = str(exc)
+            continue
+        if windows:
+            canonicalize(merged)
+            merged.not_found = ["Window-specific gaps: " + note for note in dict.fromkeys(merged.not_found)]
+        if cls is ScopeAgent:
+            scope_result = merged
+        out[cls.name] = merged.model_dump()
+    if failures:
+        out["_failures"] = failures
     return consolidate(out)
+
+
+def plan_windows(kb):
+    settings = get_settings()
+    if not settings.agent_map_reduce:
+        return []
+    windows, size = [], 0
+    for hit in sorted(kb.store.all_chunks(), key=order):
+        words = len(compact(hit).split())
+        if words > settings.agent_max_context_words:
+            raise AgentError("A chunk exceeds the window budget. Reindex with smaller chunks.")
+        if not windows or size + words > settings.agent_max_context_words:
+            windows.append([])
+            size = 0
+        windows[-1].append(hit)
+        size += words
+    return windows

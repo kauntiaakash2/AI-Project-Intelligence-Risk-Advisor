@@ -21,6 +21,7 @@ class Citation(BaseModel):
 
 
 class Answer(BaseModel):
+    conflict: bool = False
     answer: str = Field(min_length=1)
     citations: list[Citation] = Field(default_factory=list)
 
@@ -81,7 +82,8 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
     if not result.citations:
         return {"answer": "The supplied document excerpts do not contain this information.",
                 "citations": [], "grounded": False}
-    if len(result.answer.split()) > 120 or not all(locate(c, kept) for c in result.citations):
+    if (len(result.answer.split()) > 120 or not all(locate(c, kept) for c in result.citations)
+            or (result.conflict and len({c.source for c in result.citations}) < 2)):
         return {"answer": "I couldn't verify an answer in the uploaded documents.",
                 "citations": [], "grounded": False}
     computed = facts(chunks, date.today()) if chunks and status else {}
@@ -89,5 +91,5 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
     if not set(re.findall(r"\d+", result.answer)) <= set(re.findall(r"\d+", supported)):
         return {"answer": "I couldn't verify an answer in the uploaded documents.",
                 "citations": [], "grounded": False}
-    return {"answer": result.answer, "facts": computed, "citations": [c.model_dump() for c in result.citations],
+    return {"answer": result.answer, "facts": computed, "conflict": result.conflict, "citations": [c.model_dump() for c in result.citations],
             "grounded": True}

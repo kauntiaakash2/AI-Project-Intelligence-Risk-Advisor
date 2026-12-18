@@ -1,5 +1,5 @@
 """Deterministic project context selection. No generative model calls."""
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import date
 import json
 import math
@@ -150,18 +150,19 @@ def select(chunks, scores, budget, mmr=True):
                           for j in chosen), default=0) if mmr else 0
         return scores[key] / peak - .35 * similarity
 
+    remaining = sum(words[h["chunk_id"]] for h in best.values())
     for left, hit in zip(range(len(best), 0, -1), best.values()):
         if not budget:
             break
         # If whole best passages cannot fit, reserve an excerpt for each file.
         share = budget // left
-        remaining = sum(words[h["chunk_id"]] for h in list(best.values())[-left:])
         if remaining > budget and words[hit["chunk_id"]] > share:
             size = max(1, share)
             chosen[hit["chunk_id"]] = dict(hit, text=" ".join(hit["text"].split()[:size]), partial=True)
             budget -= size
         else:
             add(hit)
+        remaining -= words[hit["chunk_id"]]
     by_order = {order(h): h for h in chunks}
     while budget > 0:
         available = [h for h in ranked if h["chunk_id"] not in chosen and words[h["chunk_id"]] <= budget]
@@ -171,8 +172,9 @@ def select(chunks, scores, budget, mmr=True):
         add(hit)
         name, idx = order(hit)
         for i in (idx + 1, idx - 1):
-            if (name, i) in by_order:
-                add(by_order[name, i])
+            neighbor = by_order.get((name, i))
+            if neighbor and neighbor["chunk_id"] not in chosen and words[neighbor["chunk_id"]] <= budget:
+                add(neighbor)
                 break
     return sorted(chosen.values(), key=order)
 
@@ -181,14 +183,14 @@ def context(kb, queries, k, limit=None):
     cfg = get_settings()
     chunks = kb.store.all_chunks()
     budget = min(limit or cfg.agent_max_context_words, cfg.agent_max_context_words)
-    if sum(len(compact(c).split()) for c in chunks) <= min(budget, cfg.full_context_words):
+    if sum(len(compact(c).split()) for c in chunks) <= min(budget, cfg.agent_full_context_words):
         return sorted(chunks, key=order), chunks
     rankings = []
     local = Counter()
     for query in queries:
         dense = kb.retrieve(query, k)
-        rankings.append([h["chunk_id"] for h in dense if h["score"] >= cfg.similarity_floor])
-        if cfg.lexical:
+        rankings.append([h["chunk_id"] for h in dense if h["score"] >= cfg.agent_similarity_floor])
+        if cfg.agent_lexical:
             weights = bm25([h["text"] for h in chunks], query)
             indexes = sorted(range(len(weights)), key=lambda i: -weights[i])
             for i, weight in enumerate(weights):
@@ -198,7 +200,7 @@ def context(kb, queries, k, limit=None):
     # Break ties outside the global top k using within-file lexical relevance.
     for key, weight in local.items():
         scores[key] += weight * 1e-7
-    return select(chunks, scores, budget, cfg.mmr), chunks
+    return select(chunks, scores, budget, cfg.agent_mmr), chunks
 
 
 def format_hits(hits, chunks, include_facts=False, today=None):
