@@ -252,6 +252,7 @@ function resultCard(title, details, item, severity = null) {
   }
   badges.appendChild(node("span", `badge ${item.verified ? "badge-verified" : "badge-unconfirmed"}`,
     item.verified ? "Verified" : "Unconfirmed"));
+  if (item.origin === "register") badges.appendChild(node("span", "badge badge-verified", "Source register"));
   if (item.conflict) badges.appendChild(node("span", "badge badge-medium", "Conflicting accounts"));
   if (item.drafted) {
     badges.appendChild(node("span", "badge badge-medium", "Suggestion"));
@@ -729,10 +730,10 @@ function workChart(blockers) {
   return panel;
 }
 
-function findingsMap({ scope, risks, blockers }) {
+function findingsMap({ scope = {}, risks = {}, blockers = {} }) {
   const count = (...groups) => groups.reduce((sum, items) => sum + verified(items).length, 0);
   const groups = [
-    { label: "Scope", color: "#54e5ad", value: count(scope.goals, scope.milestones, scope.deliverables, scope.responsibilities) },
+    { label: "Scope", color: "#54e5ad", value: count(scope.goals, scope.milestones, scope.deliverables, scope.responsibilities, scope.out_of_scope) },
     { label: "Risks", color: "#ffab90", value: count(risks.risks) },
     { label: "Open work", color: "#b9aeff", value: count(blockers.blockers, blockers.pending_decisions, blockers.action_items) },
   ].sort((a, b) => b.value - a.value);
@@ -749,7 +750,8 @@ function findingsMap({ scope, risks, blockers }) {
   const levels = verified(risks.risks).map(item => riskLevel(item.severity));
   const breakdown = {
     Scope: ["Goals " + count(scope.goals), "Milestones " + count(scope.milestones),
-      "Deliverables " + count(scope.deliverables), "Responsibilities " + count(scope.responsibilities)],
+      "Deliverables " + count(scope.deliverables), "Responsibilities " + count(scope.responsibilities),
+      "Out of scope " + count(scope.out_of_scope)],
     Risks: ["high", "medium", "low"].map(level =>
       levels.filter(value => value === level).length + " " + riskLabel(level).toLowerCase()),
     "Open work": ["Blockers " + count(blockers.blockers), "Decisions " + count(blockers.pending_decisions),
@@ -1429,6 +1431,7 @@ let unmountHealthBento;
 function renderHealthPage(data, container = document.getElementById("scoreHealthResults")) {
   const report = document.createDocumentFragment();
   buildHealthReport(data, report);
+  showEvidenceWarnings(report, data);
   showHealthPanels(container, report);
 }
 
@@ -1557,15 +1560,19 @@ function buildHealthReport(data, container) {
   container.appendChild(evidence);
 }
 
+function showEvidenceWarnings(container, health) {
+  if (!health?.warnings?.length) return;
+  const warning = node("div", "panel dashboard-warning");
+  warning.appendChild(node("strong", "", "Evidence gaps"));
+  for (const message of health.warnings) warning.appendChild(node("p", "", message));
+  container.prepend(warning);
+}
+
 function initHealth() {
-  const cached = readCache("health", null);
   const status = document.getElementById("scoreHealthStatus");
-  if (cached) {
-    const select = document.getElementById("industrySelect");
-    select.value = cached.industry_detection === "manual" ? cached.industry : "auto";
-    renderHealthPage(cached);
-    if (!cached.analysis) showStatus(status, "Recalculate health to include the document breakdown.");
-  } else {
+  const button = document.getElementById("scoreHealthBtn");
+  // Always read the current server snapshot. An older tab may still cache a pre-repair score.
+  {
     const preview = node("section", "health-summary health-preview");
     const intro = node("div");
     intro.append(node("h3", "", "Weighted health"), node("strong", "", "Awaiting calculation"));
@@ -1585,7 +1592,14 @@ function initHealth() {
       if (inventory) report.append(inventory);
       showHealthPanels(results, report);
     }
-    request(projectPath("/documents")).then(documents => {
+    request(projectPath("/dashboard")).then(snapshot => {
+      if (!preview.isConnected || button.disabled) return;
+      if (snapshot.health && !snapshot.stale) {
+        renderHealthPage({ ...snapshot.health, analysis: snapshot.analysis, documents: snapshot.documents });
+        return;
+      }
+      if (snapshot.stale) showStatus(status, "Documents changed. Update insights to refresh the analysis.");
+      const documents = snapshot.documents || [];
       if (!documents.length) return showPreview();
       const chunks = documents.reduce((sum, doc) => sum + doc.chunks, 0);
       const inventory = chartPanel("Indexed documents",
@@ -1595,7 +1609,6 @@ function initHealth() {
       showPreview(inventory);
     }, () => showPreview(node("p", "chart-note", "Document inventory is unavailable.")));
   }
-  const button = document.getElementById("scoreHealthBtn");
   button.addEventListener("click", async () => {
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
@@ -1644,10 +1657,11 @@ function renderDashboard(data) {
     }
     content.appendChild(notice);
   }
-  const { risks, blockers } = data.analysis;
+  showEvidenceWarnings(content, data.health);
+  const { risks = {}, blockers = {} } = data.analysis;
   const { score, dimensions } = data.health;
   const scores = [
-    { label: "Overall health", value: score, detail: score == null ? "Insufficient scope evidence" : "Equal-weight average" },
+    { label: "Overall health", value: score, detail: score == null ? "Insufficient evidence" : "Equal-weight average" },
     { label: "Scope clarity", value: dimensions?.scope_clarity.score,
       detail: dimensions ? `${dimensions.scope_clarity.verified_fields.length} of 4 sections verified` : "Awaiting scope evidence" },
     { label: "Timeline health", value: dimensions?.timeline_risk.score,

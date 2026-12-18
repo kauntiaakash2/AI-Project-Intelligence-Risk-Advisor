@@ -5,6 +5,7 @@ from tempfile import NamedTemporaryFile
 from pathlib import Path
 
 from app.agents.health import score_project_health
+from app.agents.registers import include_registers
 from app.config import get_settings
 from app.rag.vector_store import _collection_name
 
@@ -48,12 +49,17 @@ def dashboard(kb):
     saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     analysis = saved.get("analysis")
     delta = changes(saved.get("documents", documents), documents)
+    stale = bool(saved) and (fingerprint(documents) != saved["fingerprint"] or any(delta.values()))
+    # Repair prior snapshots at read time only when the same sources are still indexed.
+    if analysis and not stale:
+        include_registers(analysis, kb.store.all_chunks())
     return {
+        "documents": documents,
         "document_count": len(documents),
         "timestamp": saved.get("timestamp"),
         "model": saved.get("model"),
         "analysis": analysis,
         "health": score_project_health(analysis) if analysis else None,
         "changes": delta,
-        "stale": bool(saved) and (fingerprint(documents) != saved["fingerprint"] or any(delta.values())),
+        "stale": stale,
     }

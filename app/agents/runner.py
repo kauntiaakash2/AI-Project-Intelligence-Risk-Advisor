@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.rag.context import compact, order
 from app.agents.blocker_agent import BlockerAgent
 from app.agents.llm import AgentError, LLMClient
+from app.agents.registers import include_registers
 from app.agents.risk_agent import RiskAgent
 from app.agents.scope_agent import ScopeAgent
 from app.agents.schemas import ScopeResult
@@ -66,6 +67,8 @@ def run_agents(kb: KnowledgeBase, llm: LLMClient, which: str = "all",
         }
     if failures:
         out["_failures"] = failures
+    if hasattr(kb, "store") and ("risks" in out or "blockers" in out):
+        include_registers(out, kb.store.all_chunks())
     return consolidate(out)
 
 

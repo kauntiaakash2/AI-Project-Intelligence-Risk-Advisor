@@ -75,7 +75,30 @@ def score_project_health(analysis: dict, industry: str = "auto") -> dict:
     blockers = analysis.get("blockers", {})
     scope_fields = ("goals", "milestones", "deliverables", "responsibilities")
     covered = [field for field in scope_fields if _verified(scope.get(field, []))]
+    active_blockers = _verified(blockers.get("blockers", []))
+    pending_decisions = _verified(blockers.get("pending_decisions", []))
+    warnings = []
+    missing = []
+    incomplete = False
+    for agent, keys, label in (("risks", ("risks",), "risks"),
+                               ("blockers", ("blockers", "pending_decisions"), "blockers or pending decisions")):
+        section = analysis.get(agent, {})
+        items = [item for key in keys for item in section.get(key, [])]
+        rejected = len(items) - len(_verified(items))
+        coverage = section.get("coverage", {})
+        if rejected:
+            incomplete = True
+            warnings.append(f"{rejected} unverified {label} excluded from scoring.")
+        if coverage.get("chunks_shown", 0) < coverage.get("chunks_total", 0) or any(
+                note.startswith("Partial coverage:") for note in section.get("not_found", [])):
+            incomplete = True
+            warnings.append(f"The {agent} agent saw only part of the project.")
+        if not _verified(items):
+            missing.append(label)
+    if missing:
+        warnings.append("No verified " + " or ".join(missing) + ". This does not establish a clear delivery path.")
     common = {
+        "warnings": warnings,
         "industry": selected,
         "industry_label": profile["label"],
         "industry_detection": "manual" if industry != "auto" else "verified document evidence",
@@ -87,11 +110,17 @@ def score_project_health(analysis: dict, industry: str = "auto") -> dict:
                 "industry_score": None, "industry_target": None, "dimensions": None,
                 "method": "No verified scope evidence; project health cannot be scored."}
 
+    # Keep partial legacy estimates for older snapshots without coverage metadata.
+    # Never award a perfect score by default, or score missing sections on monitored runs.
+    monitored = any("coverage" in analysis.get(key, {}) for key in ("risks", "blockers"))
+    if missing and (monitored or incomplete or len(covered) == len(scope_fields)):
+        return {**common, "status": "insufficient_evidence", "score": None,
+                "industry_score": None, "industry_target": None, "dimensions": None,
+                "method": "Insufficient delivery evidence. Review the source files and agent findings before scoring."}
+
     scope_score = 25 * len(covered)
     penalties = {"high": 30, "medium": 15, "low": 5}
     timeline_score = max(0, 100 - sum(penalties.get(r.get("severity"), 15) for r in risks))
-    active_blockers = _verified(blockers.get("blockers", []))
-    pending_decisions = _verified(blockers.get("pending_decisions", []))
     blocker_score = max(0, 100 - 25 * len(active_blockers) - 10 * len(pending_decisions))
     scores = (scope_score, timeline_score, blocker_score)
     dimensions = {

@@ -178,3 +178,27 @@ test("missing originals leave a readable, retryable workspace warning", async t 
   assert.ok(find("#indexMessage").textContent.includes(hostile));
   assert.ok(find("#indexNotice progress").hidden);
 });
+
+test("health ignores an obsolete perfect score when delivery evidence is missing", async t => {
+  const { find, calls } = await page(t, "health", {
+    "/dashboard": { health: { score: null, method: "Insufficient delivery evidence.",
+      warnings: ["Unverified risks excluded."] }, analysis: {} },
+  }, { health: { score: 100, industry_score: 100 } });
+  const text = find("#scoreHealthResults").textContent;
+  assert.match(text, /Insufficient delivery evidence/);
+  assert.match(text, /Unverified risks excluded/);
+  assert.ok(!text.includes("100"));
+  assert.ok(calls.includes("GET /dashboard"));
+});
+
+test("dashboard renders verified register risks and flags rejected quotes", async t => {
+  const risk = { verified: true, origin: "register", description: hostile, severity: "high" };
+  const { find } = await page(t, "dashboard", {
+    "/dashboard": { document_count: 2, timestamp: "2026-01-01", model: "scripted",
+      analysis: { scope: {}, risks: { risks: [risk, { verified: false }] }, blockers: {} },
+      health: { score: null, warnings: ["One unverified risk excluded."] } },
+  });
+  assert.match(find("#dashboardResults").textContent, /Top risks \(1\)/);
+  assert.match(find("#dashboardResults").textContent, /One unverified risk excluded/);
+  assert.ok(find("#dashboardResults").textContent.includes(hostile));
+});
