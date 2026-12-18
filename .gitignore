@@ -32,3 +32,5 @@ Thumbs.db
 /.streamlit/
 /.agents/skills/developing-with-streamlit
 /.claude/skills/developing-with-streamlit
+
+/sample_docs_large/

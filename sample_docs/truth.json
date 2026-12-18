@@ -1,0 +1,94 @@
+{
+  "goals": [
+    {
+      "source": "proposal.pdf",
+      "evidence": "The target is a working beta for 200 users by 15 December."
+    }
+  ],
+  "milestones": [
+    {
+      "source": "proposal.pdf",
+      "evidence": "Milestone 1 (UI mockups and database schema) is due 10 November."
+    },
+    {
+      "source": "proposal.pdf",
+      "evidence": "Milestone 2 (event and registration APIs) is due 24 November."
+    },
+    {
+      "source": "proposal.pdf",
+      "evidence": "Milestone 3 (check-in and reminders) is due 8 December."
+    },
+    {
+      "source": "proposal.pdf",
+      "evidence": "Final testing and deployment finish on 15 December."
+    }
+  ],
+  "out_of_scope": [
+    {
+      "source": "proposal.pdf",
+      "evidence": "Payment integration is explicitly out of scope for this release."
+    }
+  ],
+  "responsibilities": [
+    {
+      "source": "proposal.pdf",
+      "evidence": "Riya leads the backend"
+    },
+    {
+      "source": "proposal.pdf",
+      "evidence": "Arjun owns the frontend"
+    },
+    {
+      "source": "proposal.pdf",
+      "evidence": "Meera handles QA and documentation"
+    }
+  ],
+  "risks": [
+    {
+      "source": "proposal.pdf",
+      "evidence": "email reminder service depends on approval of the university SMTP relay, which is still pending."
+    },
+    {
+      "source": "meeting_notes.txt",
+      "evidence": "the events API is delayed by three days because the database migration failed twice."
+    },
+    {
+      "source": "tasks.csv",
+      "evidence": "Task: Deployment pipeline | Owner: (blank)"
+    },
+    {
+      "source": "tasks.csv",
+      "evidence": "Task: Email reminder service | Owner: (blank)"
+    }
+  ],
+  "action_items": [
+    {
+      "source": "meeting_notes.txt",
+      "evidence": "Riya to fix the migration and share the API contract by 21 November."
+    },
+    {
+      "source": "meeting_notes.txt",
+      "evidence": "Meera to write test cases for registration by 23 November."
+    },
+    {
+      "source": "meeting_notes.txt",
+      "evidence": "Arjun to follow up with IT about the SMTP relay approval this week."
+    }
+  ],
+  "blockers": [
+    {
+      "source": "meeting_notes.txt",
+      "evidence": "blocked on the final API contract from the backend."
+    },
+    {
+      "source": "meeting_notes.txt",
+      "evidence": "no one has been assigned to the deployment pipeline yet."
+    }
+  ],
+  "pending_decisions": [
+    {
+      "source": "meeting_notes.txt",
+      "evidence": "Decision pending: whether to use PostgreSQL or stay on SQLite for the beta."
+    }
+  ]
+}
