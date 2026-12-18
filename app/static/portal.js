@@ -1458,6 +1458,47 @@ function showHealthPanels(container, report) {
   unmountHealthBento = window.mountHealthBento(container, panels);
 }
 
+function healthDisclosure(key, dim, analysis, rates) {
+  const details = node("details");
+  const summary = node("summary", "", dimensionLabels[key] + " · " + dim.score + "/100");
+  details.appendChild(summary);
+  const terms = rates.map(([label, count, rate]) => count + " × " + rate + " (" + label + ")");
+  const calculation = key === "scope_clarity"
+    ? dim.verified_fields.length + " verified sections × 25 points"
+    : "100 − " + terms.join(" − ") + " (minimum 0)";
+  details.appendChild(node("p", "health-calculation", calculation + " = " + dim.score + "/100"));
+
+  let drivers = dim.drivers;
+  if (!drivers?.length) {
+    const fields = {
+      scope_clarity: dim.verified_fields,
+      timeline_risk: ["risks"],
+      blockers: ["blockers", "pending_decisions"],
+    };
+    const agent = { scope_clarity: "scope", timeline_risk: "risks", blockers: "blockers" }[key];
+    drivers = fields[key].flatMap(field => verified(analysis?.[agent]?.[field]));
+  }
+  if (drivers.length) {
+    const list = node("ul");
+    for (const driver of drivers) {
+      const name = driver.description || driver.name || driver.role_or_task || "Finding";
+      const level = driver.severity ? riskLabel(riskLevel(driver.severity)) + " risk · " : "";
+      const item = node("li", "", level + name + " · " + (driver.source || "source not stated"));
+      if (driver.evidence) item.appendChild(node("blockquote", "", driver.evidence));
+      list.appendChild(item);
+    }
+    details.appendChild(list);
+  } else {
+    details.appendChild(node("p", "", "No verified supporting details are available for this dimension in the saved analysis."));
+  }
+  details.addEventListener("toggle", () => {
+    if (details.open && summary.getBoundingClientRect().bottom > window.innerHeight - 120) {
+      summary.scrollIntoView({ block: "start" });
+    }
+  });
+  return details;
+}
+
 function buildHealthReport(data, container) {
   if (data.score === null) {
     container.appendChild(node("div", "empty-state", data.method));
@@ -1536,16 +1577,8 @@ function buildHealthReport(data, container) {
   const evidence = node("div", "panel health-evidence");
   evidence.appendChild(node("h3", "", "How this score was calculated"));
   Object.entries(data.dimensions).forEach(([key, dim]) => {
-    const details = node("details");
-    details.appendChild(node("summary", "", `${dimensionLabels[key]} · ${dim.score}/100`));
-    const list = node("ul");
-    (dim.drivers || []).forEach((driver) => {
-      const item = node("li", "", `${driver.description} · ${driver.source || "source not stated"}`);
-      if (driver.evidence) item.appendChild(node("blockquote", "", driver.evidence));
-      list.appendChild(item);
-    });
-    if (list.childNodes.length) details.appendChild(list);
-    evidence.appendChild(details);
+    const rates = key === "timeline_risk" ? rows.slice(0, 3) : rows.slice(3);
+    evidence.appendChild(healthDisclosure(key, dim, data.analysis, rates));
   });
   evidence.appendChild(node("p", "comparison-disclaimer", data.comparison_note));
   const method = node("div", "score-method");

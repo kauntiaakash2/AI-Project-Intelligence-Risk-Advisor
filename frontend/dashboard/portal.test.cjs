@@ -202,3 +202,27 @@ test("dashboard renders verified register risks and flags rejected quotes", asyn
   assert.match(find("#dashboardResults").textContent, /One unverified risk excluded/);
   assert.ok(find("#dashboardResults").textContent.includes(hostile));
 });
+
+test("health details open at zero and explain missing evidence on older reports", async t => {
+  const { window } = await page(t, "health");
+  const analysis = { risks: { risks: [
+    { verified: true, description: hostile, source: "status.md", evidence: "Supplier risk" },
+    { verified: false, description: "Rejected quote" },
+  ] } };
+  for (const [key, drivers, label] of [
+    ["timeline_risk", undefined, "High risks"], ["blockers", [], "Blockers"],
+    ["blockers", [{ description: "Waiting on approval", evidence: "Blocked" }], "Blockers"],
+  ]) {
+    const details = window.healthDisclosure(key, { score: 0, drivers }, analysis, [[label, 4, 25]]);
+    window.document.body.append(details);
+    details.querySelector("summary").click();
+    assert.ok(details.open);
+    assert.match(details.querySelector("p").textContent, /4 × 25.*= 0\/100/);
+    if (key === "timeline_risk") {
+      assert.ok(details.textContent.includes(hostile));
+      assert.ok(!details.textContent.includes("Rejected quote"));
+      assert.equal(details.querySelector("blockquote").textContent, "Supplier risk");
+    } else if (drivers.length) assert.match(details.textContent, /Waiting on approval/);
+    else assert.match(details.textContent, /No verified supporting details/);
+  }
+});
