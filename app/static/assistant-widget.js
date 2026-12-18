@@ -68,6 +68,34 @@
     suggestions.append(chip);
   }
 
+  window.renderAssistantAnswer = (turn) => {
+    const answer = make("div", "chat-answer");
+    answer.append(make("p", "", turn.answer));
+    if (turn.answer_confidence) {
+      answer.append(make("p", "answer-confidence", "Answer confidence: " + turn.answer_confidence));
+    }
+    const facts = turn.facts;
+    if (facts?.statuses) {
+      const block = make("section", "assistant-facts");
+      block.append(make("strong", "", "Facts computed from task lists"));
+      for (const [label, count] of [["Overdue", facts.overdue], ["Unowned", facts.unowned],
+        ...Object.entries(facts.statuses)]) {
+        if (Number.isInteger(count)) block.append(make("div", "", label + ": " + count));
+      }
+      answer.append(block);
+    }
+    if (turn.conflict) answer.append(make("strong", "", "Conflicting facts"));
+    const sources = make("div", turn.conflict ? "assistant-conflict" : "");
+    for (const citation of turn.citations || []) {
+      const quote = make("div", "evidence-box");
+      quote.append(make("span", "", citation.evidence || "No quote returned"),
+        make("span", "evidence-source", "Source: " + (citation.source || "unknown")));
+      sources.append(quote);
+    }
+    if (sources.childElementCount) answer.append(sources);
+    return answer;
+  };
+
   let pending = "";
   function render() {
     const turns = readTurns();
@@ -75,16 +103,7 @@
     if (!turns.length && !pending) messages.append(welcome);
     for (const turn of turns) {
       const row = make("article", "assistant-widget-turn");
-      const answer = make("div", "chat-answer");
-      answer.append(make("p", "", turn.answer));
-      for (const citation of turn.citations || []) {
-        const quote = make("div", "evidence-box");
-        quote.append(
-          make("span", "", `“${citation.evidence}”`),
-          make("span", "evidence-source", `Source: ${citation.source}`),
-        );
-        answer.append(quote);
-      }
+      const answer = window.renderAssistantAnswer(turn);
       row.append(make("div", "chat-question", turn.question), answer);
       messages.append(row);
     }
@@ -142,7 +161,8 @@
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || `Request failed (HTTP ${response.status})`);
-      turns.push({ question, answer: result.answer, citations: result.citations || [] });
+      turns.push({ question, answer: result.answer, citations: result.citations || [],
+        answer_confidence: result.answer_confidence, facts: result.facts, conflict: result.conflict });
       writeTurns(turns);
       status.textContent = result.grounded ? "Answer grounded in cited files." : "No verified answer found.";
     } catch (error) {

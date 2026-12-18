@@ -253,7 +253,10 @@ function resultCard(title, details, item, severity = null) {
   badges.appendChild(node("span", `badge ${item.verified ? "badge-verified" : "badge-unconfirmed"}`,
     item.verified ? "Verified" : "Unconfirmed"));
   if (item.conflict) badges.appendChild(node("span", "badge badge-medium", "Conflicting accounts"));
-  if (item.drafted) details.push("Suggested fields: " + item.drafted_fields.join(", ").replaceAll("_", " "));
+  if (item.drafted) {
+    badges.appendChild(node("span", "badge badge-medium", "Suggestion"));
+    if (item.drafted_fields?.length) details.unshift("Suggested fields: " + item.drafted_fields.join(", ").replaceAll("_", " "));
+  }
   for (const field of item.field_unverified || []) {
     details.push(field.replaceAll("_", " ") + " · not found in the quoted text");
   }
@@ -286,8 +289,13 @@ function resultGroup(title, items, makeCard) {
   return panel;
 }
 
+function riskRatings(item) {
+  return [["Likelihood", item.likelihood], ["Impact rating", item.impact_rating], ["Score", item.score]]
+    .filter(([, value]) => value != null).map(([label, value]) => label + ": " + value).join(" · ");
+}
+
 function renderDocumentDetails(container, documents) {
-  container.innerHTML = "";
+  container.replaceChildren();
   if (!documents) {
     container.appendChild(node("div", "empty-state", "No drafts yet. Open Document Generation to create them."));
     return;
@@ -297,7 +305,7 @@ function renderDocumentDetails(container, documents) {
       [`Priority: ${item.priority || "unprioritised"}`, ...(item.acceptance_criteria || []).map((criterion) => `Acceptance: ${criterion}`)], item)],
     ["Risk register", documents.risk_register || [], (item) => resultCard(item.risk,
       [`Impact: ${item.impact || "Not stated"}`, `Mitigation: ${item.mitigation || "Not stated"}`,
-        item.score && `Suggested score: ${item.likelihood} × ${item.impact_rating} = ${item.score}`,
+        riskRatings(item),
         item.early_warning && `Early warning: ${item.early_warning}`,
         `Owner: ${item.owner || "Unassigned"}`], item, item.severity || null)],
     ["Action list", documents.action_items || [], (item) => resultCard(item.task,
@@ -921,14 +929,17 @@ function downloadDraft(kind) {
   items.forEach((item, index) => {
     const heading = item.story || item.risk || item.task || `Item ${index + 1}`;
     lines.push(`## ${index + 1}. ${heading}`, "");
-    if (item.drafted) lines.push("Suggested fields: " + item.drafted_fields.join(", "));
-    if (item.score) lines.push(`Suggested score: ${item.likelihood} × ${item.impact_rating} = ${item.score}`);
+    if (item.drafted) lines.push("Suggestion: " + (item.drafted_fields?.join(", ") || "Draft for review"));
+    if (item.conflict) lines.push("Conflicting accounts");
+    if (item.related) lines.push("Related issue: " + item.related);
+    for (const field of item.field_unverified || []) lines.push(field + " · not found in the quoted text");
+    if (kind === "risk_register") lines.push(riskRatings(item));
     if (item.severity) lines.push("Severity: " + item.severity);
     if (item.early_warning) lines.push("Early warning: " + item.early_warning);
     if (item.priority) lines.push("Priority: " + item.priority);
     if (item.impact) lines.push(`Impact: ${item.impact}`);
     if (item.mitigation) lines.push(`Mitigation: ${item.mitigation}`);
-    if (item.owner) lines.push(`Owner: ${item.owner}`);
+    if (kind !== "user_stories") lines.push("Owner: " + (item.owner || "Unassigned"));
     if (item.due_date) lines.push(`Due: ${item.due_date}`);
     (item.acceptance_criteria || []).forEach((criterion) => lines.push(`- Acceptance: ${criterion}`));
     lines.push(`Evidence status: ${item.verified ? "Verified" : "Unconfirmed"}`);
@@ -973,14 +984,7 @@ function renderConversation() {
   turns.forEach((turn) => {
     const article = node("article", "chat-turn");
     article.appendChild(node("div", "chat-question", turn.question));
-    const answer = node("div", "chat-answer");
-    answer.appendChild(node("p", "", turn.answer));
-    (turn.citations || []).forEach((citation) => {
-      const quote = node("div", "evidence-box");
-      quote.appendChild(node("span", "", `“${citation.evidence}”`));
-      quote.appendChild(node("span", "evidence-source", `Source: ${citation.source}`));
-      answer.appendChild(quote);
-    });
+    const answer = window.renderAssistantAnswer(turn);
     article.appendChild(answer); container.appendChild(article);
   });
   container.scrollTop = container.scrollHeight;
@@ -1009,7 +1013,8 @@ function initConversation() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, history }),
       });
-      turns.push({ question, answer: result.answer, citations: result.citations || [] });
+      turns.push({ question, answer: result.answer, citations: result.citations || [],
+        answer_confidence: result.answer_confidence, facts: result.facts, conflict: result.conflict });
       saveCache("conversation", turns);
       renderConversation();
       input.value = "";

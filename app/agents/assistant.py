@@ -47,7 +47,7 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
         hits = kb.retrieve(search, settings.agent_k_per_query)
     if not hits:
         return {"answer": "I couldn't find relevant uploaded documents for this question.",
-                "citations": [], "grounded": False}
+                "citations": [], "grounded": False, "answer_confidence": "low"}
 
     kept = []
     word_count = 0
@@ -65,7 +65,7 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
         "Answer the latest question using ONLY the retrieved project document context. "
         "Conversation history may clarify the question, but is not evidence. If the context does not "
         "answer it, say that the documents do not say. Return ONLY JSON in this shape: "
-        '{"answer":"...","citations":[{"source":"filename","evidence":"exact quote"}]}. '
+        '{"answer":"...","conflict":false,"citations":[{"source":"filename","evidence":"exact quote"}]}. '
         "Cite each factual claim with a word-for-word quote from its source. Use computed facts for status. When sources conflict include both facts and cite both. If absent return no citations.\n\n"
         f"Conversation history:\n{conversation}\n\nQuestion: {question}\n\nContext:\n<documents>\n{passages}\n</documents>"
     )
@@ -81,15 +81,19 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
 
     if not result.citations:
         return {"answer": "The supplied document excerpts do not contain this information.",
-                "citations": [], "grounded": False}
+                "citations": [], "grounded": False, "answer_confidence": "low"}
+    sources = {c.source for c in result.citations}
     if (len(result.answer.split()) > 120 or not all(locate(c, kept) for c in result.citations)
-            or (result.conflict and len({c.source for c in result.citations}) < 2)):
+            or (result.conflict and len(sources) < 2)):
         return {"answer": "I couldn't verify an answer in the uploaded documents.",
-                "citations": [], "grounded": False}
+                "citations": [], "grounded": False, "answer_confidence": "low"}
     computed = facts(chunks, date.today()) if chunks and status else {}
     supported = " ".join(c.evidence for c in result.citations) + " " + str(computed)
     if not set(re.findall(r"\d+", result.answer)) <= set(re.findall(r"\d+", supported)):
         return {"answer": "I couldn't verify an answer in the uploaded documents.",
-                "citations": [], "grounded": False}
-    return {"answer": result.answer, "facts": computed, "conflict": result.conflict, "citations": [c.model_dump() for c in result.citations],
+                "citations": [], "grounded": False, "answer_confidence": "low"}
+    # Citation breadth is a support indicator, not a probability of correctness.
+    confidence = "low" if result.conflict else "high" if len(sources) > 1 else "medium"
+    return {"answer": result.answer, "answer_confidence": confidence, "facts": computed,
+            "conflict": result.conflict, "citations": [c.model_dump() for c in result.citations],
             "grounded": True}

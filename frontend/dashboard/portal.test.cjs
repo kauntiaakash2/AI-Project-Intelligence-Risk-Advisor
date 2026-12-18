@@ -92,3 +92,54 @@ for (const legacy of [false, true]) {
     assert.equal(calls.at(-1), "POST /analyze?agent=all&confirmed_calls=6");
   });
 }
+
+test("chat keeps legacy answers, facts and opposing source quotes", async t => {
+  const { find, window, calls } = await page(t, "agents", {
+    "/ask": { answer: hostile, grounded: true, answer_confidence: "low", conflict: true,
+      facts: { overdue: 0, unowned: 2, statuses: { open: 3 } },
+      citations: [{ source: "a.txt", evidence: "Monday" }, { source: "b.txt", evidence: "Friday" }] },
+  }, { conversation: [{ question: "When?", answer: "Earlier answer" }] });
+  find(".assistant-launcher").click();
+  assert.ok(find(".chat-answer").textContent.includes("Earlier answer"));
+  assert.ok(calls.every(call => call.startsWith("GET ")));
+  find("#assistantWidgetInput").value = "Status?";
+  find(".assistant-widget-form").requestSubmit();
+  await tick();
+  assert.equal(calls.at(-1), "POST /ask");
+  find(".assistant-launcher").click();
+  find(".assistant-launcher").click();
+  for (const part of [hostile, "Answer confidence: low", "Overdue: 0", "Unowned: 2", "open: 3"]) {
+    assert.ok(window.document.body.textContent.includes(part), part);
+  }
+  assert.equal(find(".assistant-conflict").children.length, 2);
+  assert.match(find(".assistant-conflict").textContent, /Monday.*a.txt.*Friday.*b.txt/);
+});
+
+test("older drafts and new suggestion fields render and download", async t => {
+  const { find, window } = await page(t, "documentation", {
+    "/documentation": {
+      user_stories: [{ story: hostile, acceptance_criteria: ["Check input"], drafted: true }],
+      risk_register: [{ risk: "Delay", likelihood: 3, impact_rating: 4, score: 12, drafted: true,
+        drafted_fields: ["mitigation"], mitigation: "Reschedule", early_warning: "No reply" }],
+      action_items: [{ task: "Review" }],
+    },
+  }, { documentation: { risk_register: [{ risk: hostile, owner: null }] } });
+  const results = find("#generatedDocsResults");
+  assert.ok(results.textContent.includes(hostile));
+  find("#generateDocsBtn").click();
+  await tick();
+  const checks = ["Suggestion", "Likelihood: 3", "Impact rating: 4", "Score: 12", "Owner: Unassigned",
+    "Mitigation: Reschedule", "Early warning: No reply", "Acceptance: Check input", hostile];
+  const downloads = [];
+  window.Blob = Blob;
+  window.URL.createObjectURL = blob => { downloads.push(blob.text()); return "blob:local"; };
+  window.HTMLAnchorElement.prototype.click = () => {};
+  window.document.querySelectorAll("[data-draft]").forEach(button => button.click());
+  assert.equal(downloads.length, 3);
+  const markdown = (await Promise.all(downloads)).join("\n");
+  for (const part of checks) {
+    assert.ok(results.textContent.includes(part), part);
+    assert.ok(markdown.includes(part), part);
+  }
+  assert.ok(!markdown.includes("undefined"));
+});

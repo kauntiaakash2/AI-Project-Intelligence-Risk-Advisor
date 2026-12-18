@@ -237,7 +237,7 @@ def ask_project(project_id: ProjectId, body: AskRequest):
     kb = KnowledgeBase(project_id)
     if not kb.documents():
         return {"answer": "I couldn't find relevant uploaded documents for this question.",
-                "citations": [], "grounded": False}
+                "citations": [], "grounded": False, "answer_confidence": "low"}
     try:
         return answer_question(kb, get_llm(), body.question,
                                [turn.model_dump() for turn in body.history])

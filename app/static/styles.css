@@ -2108,3 +2108,12 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
   font-size: 13px;
 }
 .assistant-widget-form button[type="submit"] svg { display: none; }
+
+.chat-answer { min-width: 0; overflow-wrap: anywhere; }
+.answer-confidence { font-size: 13px; font-weight: 600; }
+.assistant-facts { margin: 10px 0; padding: 10px; background: #779bff20; border-radius: 10px; }
+.assistant-conflict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.assistant-conflict .evidence-box { min-width: 0; align-content: start; }
+@media (max-width: 420px) {
+  .assistant-conflict { grid-template-columns: 1fr; }
+}
