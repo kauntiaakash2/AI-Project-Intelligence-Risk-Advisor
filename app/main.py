@@ -202,7 +202,10 @@ def project_health_score(project_id: ProjectId, industry: str = "auto"):
     documents = kb.documents()
     try:
         # Keep the document breakdown and the score tied to the same analysis.
-        analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
+        snapshot = dashboard(kb)
+        analysis = snapshot["analysis"]
+        if not analysis or snapshot["stale"]:
+            analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
         return {**score_project_health(analysis, industry=industry),
                 "documents": documents, "analysis": analysis}
     except LLMConfigError as exc:

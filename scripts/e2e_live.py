@@ -68,7 +68,9 @@ def run(client, project, samples, pause, model, report):
         analysis = request("POST", "/analyze", live=True)
         stats = check_items(evidence(analysis.values()))
         check(all(evidence([analysis[key]]) for key in ("scope", "risks", "blockers")), "Missing agent findings")
-        record(stats)
+        sections = [evidence([analysis[key]]) for key in ("scope", "risks", "blockers")]
+        covered = sum(any(item["verified"] for item in section) for section in sections)
+        record(f"{stats} findings. Verified {covered}/{len(sections)} agents with evidence.")
         step = "Generate documentation"
         drafts = request("POST", "/documentation", live=True)
         stats = check_items(evidence([drafts]))

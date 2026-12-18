@@ -74,3 +74,80 @@ def test_reindex_and_warning(monkeypatch, samples):
     main(["--project","older","--source",str(samples),"--yes"])
     assert all(d["index_version"] != "legacy" for d in kb.documents())
     assert kb.documents()[0]["uploaded_at"] == before[0]["uploaded_at"]
+
+
+def test_prompt_contract():
+    from app.agents.prompts import ROLES, system
+    for name in ROLES:
+        text = system(name)
+        assert "Definitions" in text and "blocker > pending decision > action item > risk" in text
+        assert "conflict=true" in text and "20 to 200" in text and "Example:" in text
+        assert "Riya" not in text and "SMTP" not in text
+
+
+def test_field_grounding_and_labels():
+    from datetime import date
+    from app.agents.evidence import verify
+    from app.agents.schemas import RiskResult, ScopeResult
+    quote = "Ana owns launch due 2026-01-01. Approval may delay launch."
+    hits = [dict(metadata=dict(filename="a", chunk_index=1), text=quote)]
+    row = dict(source="a",evidence=quote,description="Slip",severity="low")
+    result = RiskResult(risks=[dict(row, owner="Ghost", due_date="2026-01-01"),
+                               dict(row, source="b")])
+    verify(result,hits,date(2026,2,1))
+    first, other = result.risks
+    assert first.verified and not first.owner and first.field_unverified == ["owner"]
+    assert first.severity == "high" and first.suggested_severity == "low"
+    assert first.category == "dependency" and first.overdue and not other.verified
+    scope = ScopeResult(responsibilities=[dict(row,person="An",role_or_task="Other")],
+                        milestones=[dict(row,name="launch",due_date="2030-01-01")])
+    verify(scope,hits,date.today())
+    assert scope.responsibilities[0].person is None and scope.milestones[0].due_date is None
+
+
+def test_saved_drafts_and_free_health(tmp_path, monkeypatch):
+    import json
+    from unittest.mock import Mock
+    from app import main
+    from app.insights import save_analysis
+    path = tmp_path/"notes.txt"
+    quote = "Provide a ticket kiosk with offline access."
+    risk = "Power failures may delay delivery."
+    path.write_text(quote+" "+risk)
+    kb = main.KnowledgeBase("quality")
+    kb.ingest_file(path)
+    model = Mock(model="scripted")
+    monkeypatch.setattr(main,"get_llm",lambda:model)
+    item = dict(source=path.name,verified=True,evidence=quote)
+    analysis = dict(scope=dict(deliverables=[dict(item,name="ticket kiosk")]),
+                    risks=dict(risks=[dict(item,evidence=risk,description="Power",severity="medium")]))
+    save_analysis("quality",kb.documents(),analysis,model)
+    assert main.project_health_score("quality")["score"] == main.project_dashboard("quality")["health"]["score"]
+    assert model.generate.call_count == 0
+    model.generate.return_value = json.dumps(dict(risk_register=[dict(item,evidence=risk,risk="Contradiction",
+                                                            likelihood=4,impact_rating=2,score=900)]))
+    docs = main.generate_documentation("quality")
+    assert model.generate.call_count == 1 and "Verified saved findings" in model.generate.call_args.args[1]
+    story = docs.user_stories[0]
+    assert story.verified and story.drafted and story.story.startswith("As a team member I want")
+    assert len(story.acceptance_criteria) == 2
+    entry = docs.risk_register[0]
+    assert entry.risk == "Power" and entry.score == 8 and entry.severity == "medium" and entry.drafted
+
+
+def test_assistant_refusal_and_numbers(tmp_path):
+    from app.agents.assistant import answer_question
+    from app.rag.pipeline import KnowledgeBase
+    from unittest.mock import Mock
+    import json
+    kb = KnowledgeBase("questions")
+    path = tmp_path/"plan.txt"
+    path.write_text("The team will review 30 requests.")
+    kb.ingest_file(path)
+    model = Mock()
+    model.generate.return_value = '{"answer":"Unknown"}'
+    assert "do not contain" in answer_question(kb, model, "Budget?")["answer"]
+    model.generate.return_value = json.dumps(dict(answer="900 requests",citations=[
+        dict(evidence=path.read_text(),source=path.name)]))
+    assert "verify" in answer_question(kb, model, "How many?")["answer"]
+    assert model.generate.call_count == 2

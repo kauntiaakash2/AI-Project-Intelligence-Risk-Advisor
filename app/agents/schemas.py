@@ -11,6 +11,13 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class EvidenceItem(BaseModel):
+    conflict: bool = False
+    related: Optional[str] = None
+    chunk_index: Optional[int] = None
+    field_unverified: list[str] = Field(default_factory=list)
+    due_date_iso: Optional[str] = None
+    drafted: bool = False
+    drafted_fields: list[str] = Field(default_factory=list)
     evidence: str = ""          # verbatim quote from the documents
     source: str = ""            # filename the quote came from
     verified: bool = False      # set by code, never by the model
@@ -37,7 +44,7 @@ class Deliverable(EvidenceItem):
 
 
 class Responsibility(EvidenceItem):
-    person: str
+    person: Optional[str] = None
     role_or_task: str
 
 
@@ -52,6 +59,13 @@ class ScopeResult(BaseModel):
 
 # ----- Risk & Forecast agent -----
 class Risk(EvidenceItem):
+    owner: Optional[str] = None
+    due_date: Optional[str] = None
+    status: Optional[str] = None
+    affects_dated_milestone: Optional[bool] = None
+    has_owner: Optional[bool] = None
+    suggested_severity: Optional[str] = None
+    overdue: bool = False
     description: str
     category: str = "other"             # schedule | dependency | resource | scope | technical | other
     severity: str = "medium"            # high | medium | low
@@ -97,11 +111,18 @@ class BlockerResult(BaseModel):
 
 # ----- Milestone 3 generated project documents -----
 class UserStory(EvidenceItem):
+    priority: str = "unprioritised"
     story: str
     acceptance_criteria: list[str] = Field(default_factory=list)
 
 
 class RiskRegisterEntry(EvidenceItem):
+    generated_defaults: list[str] = Field(default_factory=list)
+    severity: Optional[str] = None
+    likelihood: Optional[int] = None
+    impact_rating: Optional[int] = None
+    score: Optional[int] = None
+    early_warning: Optional[str] = None
     risk: str
     impact: Optional[str] = None
     mitigation: Optional[str] = None

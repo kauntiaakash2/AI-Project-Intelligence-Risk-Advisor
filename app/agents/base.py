@@ -10,25 +10,14 @@ from typing import ClassVar
 from pydantic import BaseModel, ValidationError
 
 from app.agents.llm import AgentError, LLMClient
-from app.agents.schemas import EvidenceItem
 from app.config import get_settings
-from app.rag.context import QUERY_VERSION, QUERIES, context, format_hits, compact
+from app.rag.context import QUERY_VERSION, QUERIES, context, format_hits
 from app.rag.pipeline import KnowledgeBase
 
-GROUNDING_RULES = """You analyse project documents for a software team.
-Rules you must follow:
-1. Use ONLY the provided context. Never use outside knowledge or assumptions.
-2. Every item you return must include "evidence": an exact, word-for-word quote copied from the context
-   (a sentence or a clause, not a paraphrase), and "source": the filename shown in the context header.
-3. If something is not stated in the context, leave it out and list it under "not_found". Do not guess.
-4. Do not repeat the same fact twice. Merge duplicates.
-5. Return ONLY one JSON object matching the requested format. No markdown, no commentary."""
+from app.agents.evidence import verify, norm as _norm
+from app.agents.prompts import system
 
 logger = logging.getLogger(__name__)
-
-
-def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", s).strip().lower()
 
 
 def _parse_json(raw: str) -> dict:
@@ -99,25 +88,17 @@ class BaseAgent:
             f"TASK:\n{self.task}\n\n"
             f"OUTPUT FORMAT (JSON):\n{self.output_format}\n\n"
             + (f"ADDITIONAL INFORMATION:\n{extra}\n\n" if extra else "")
-            + f"CONTEXT (project documents):\n{context}"
+            + f"CONTEXT (project documents):\n<documents>\n{context}\n</documents>"
         )
 
     # ---- verification ----
     def _verify(self, result: BaseModel, hits: list[dict]) -> None:
-        sources = [(h["metadata"]["filename"], _norm(text)) for h in hits
-                   for text in (h["text"], compact(h))]
-        for value in result.__dict__.values():
-            if not isinstance(value, list):
-                continue
-            for item in value:
-                if isinstance(item, EvidenceItem):
-                    ev = _norm(item.evidence)
-                    item.verified = len(ev) >= 8 and any(
-                        item.source == filename and ev in text for filename, text in sources
-                    )
+        verify(result, hits, self.today)
 
     # ---- main entry ----
     def run(self) -> BaseModel:
+        if not hasattr(self, "chunks"):
+            self.chunks = None
         hits = self.gather_context()
         if not hits:
             return self.result_model(not_found=["No documents have been indexed for this project."])
@@ -128,7 +109,7 @@ class BaseAgent:
         prompt = self.build_prompt(context)
         error_note = ""
         for attempt in range(2):                       # one retry on bad JSON / schema mismatch
-            raw = self.llm.generate(GROUNDING_RULES, prompt + error_note)
+            raw = self.llm.generate(system(self.name), prompt + error_note)
             try:
                 result = self.result_model.model_validate(_parse_json(raw))
                 break

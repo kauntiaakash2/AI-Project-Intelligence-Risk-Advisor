@@ -15,7 +15,7 @@ FIELDS = {"user_stories": ("acceptance_criteria",), "risk_register": ("owner", "
 def present(value):
     if isinstance(value, list):
         return any(present(v) for v in value)
-    return bool(value and value.strip())
+    return bool(value and value.strip() and value.strip().casefold() != "unassigned")
 
 
 def validate(drafts, truth, model):
@@ -40,7 +40,7 @@ def validate(drafts, truth, model):
         report["sections"][section] = {
             "expected": len(expected), "found": len(expected) - len(missed), "missed": missed,
             "returned": len(items),
-            "fields_present": {key: sum(present(item[key]) for item in items) for key in fields},
+            "fields_present": {key: sum(present(item[key]) and key not in item.get("generated_defaults", []) for item in items) for key in fields},
         }
     report.update(returned=total, verified=verified, verified_rate=verified / total if total else None)
     return report

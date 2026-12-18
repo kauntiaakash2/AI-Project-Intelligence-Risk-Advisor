@@ -252,6 +252,9 @@ function resultCard(title, details, item, severity = null) {
   }
   badges.appendChild(node("span", `badge ${item.verified ? "badge-verified" : "badge-unconfirmed"}`,
     item.verified ? "Verified" : "Unconfirmed"));
+  if (item.conflict) badges.appendChild(node("span", "badge badge-medium", "Conflicting accounts"));
+  if (item.drafted) details.push("Suggested fields: " + item.drafted_fields.join(", ").replaceAll("_", " "));
+  if (item.field_unverified?.length) details.push("Unconfirmed fields: " + item.field_unverified.join(", "));
   top.appendChild(badges);
   card.appendChild(top);
   details.filter(Boolean).forEach((detail) => card.appendChild(node("p", "item-details", detail)));
@@ -285,10 +288,12 @@ function renderDocumentDetails(container, documents) {
   }
   const groups = [
     ["User stories", documents.user_stories || [], (item) => resultCard(item.story,
-      (item.acceptance_criteria || []).map((criterion) => `Acceptance: ${criterion}`), item)],
+      [`Priority: ${item.priority || "unprioritised"}`, ...(item.acceptance_criteria || []).map((criterion) => `Acceptance: ${criterion}`)], item)],
     ["Risk register", documents.risk_register || [], (item) => resultCard(item.risk,
       [`Impact: ${item.impact || "Not stated"}`, `Mitigation: ${item.mitigation || "Not stated"}`,
-        `Owner: ${item.owner || "Unassigned"}`], item)],
+        item.score && `Suggested score: ${item.likelihood} × ${item.impact_rating} = ${item.score}`,
+        item.early_warning && `Early warning: ${item.early_warning}`,
+        `Owner: ${item.owner || "Unassigned"}`], item, item.severity || null)],
     ["Action list", documents.action_items || [], (item) => resultCard(item.task,
       [`Owner: ${item.owner || "Unassigned"}`, `Due: ${item.due_date || "Not stated"}`], item)],
   ];
@@ -884,6 +889,11 @@ function downloadDraft(kind) {
   items.forEach((item, index) => {
     const heading = item.story || item.risk || item.task || `Item ${index + 1}`;
     lines.push(`## ${index + 1}. ${heading}`, "");
+    if (item.drafted) lines.push("Suggested fields: " + item.drafted_fields.join(", "));
+    if (item.score) lines.push(`Suggested score: ${item.likelihood} × ${item.impact_rating} = ${item.score}`);
+    if (item.severity) lines.push("Severity: " + item.severity);
+    if (item.early_warning) lines.push("Early warning: " + item.early_warning);
+    if (item.priority) lines.push("Priority: " + item.priority);
     if (item.impact) lines.push(`Impact: ${item.impact}`);
     if (item.mitigation) lines.push(`Mitigation: ${item.mitigation}`);
     if (item.owner) lines.push(`Owner: ${item.owner}`);

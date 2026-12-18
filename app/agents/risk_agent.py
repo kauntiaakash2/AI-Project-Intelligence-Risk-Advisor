@@ -1,3 +1,5 @@
+import json
+
 from app.agents.base import BaseAgent
 from app.agents.schemas import RiskResult, ScopeResult
 
@@ -17,10 +19,11 @@ class RiskAgent(BaseAgent):
             "(late or overdue work compared with today's date), dependency gaps (work that depends on "
             "something unapproved, unassigned or unscheduled), resource gaps (work with no owner) and "
             "delivery challenges. For each, state the likely delivery impact (forecast) and one practical "
-            "mitigation. Severity: high = threatens a milestone date, medium = may cause slippage, low = minor.")
+            "mitigation. State whether a dated milestone is affected, who owns the work, and its status. Severity is advisory.")
     output_format = """{
   "risks": [{
     "description": "...",
+    "affects_dated_milestone": null, "has_owner": null, "owner": null, "status": null, "due_date": null,
     "category": "schedule | dependency | resource | scope | technical | other",
     "severity": "high | medium | low",
     "forecast": "likely impact if not addressed",
@@ -41,5 +44,12 @@ class RiskAgent(BaseAgent):
             "milestones": [m.model_dump(include={"name", "due_date"}) for m in self.scope.milestones],
             "responsibilities": [r.model_dump(include={"person", "role_or_task"}) for r in self.scope.responsibilities],
         }
+        limited = {}
+        for key, rows in brief.items():
+            limited[key] = []
+            for row in rows:
+                if len(json.dumps(limited).split()) + len(json.dumps(row).split()) > 300:
+                    break
+                limited[key].append(row)
         return ("Scope summary extracted earlier (use it for context only; evidence must still be quoted "
-                f"from the documents):\n{brief}")
+                f"from the documents):\n{json.dumps(limited, ensure_ascii=False)}")

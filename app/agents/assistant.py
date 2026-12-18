@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.agents.base import GROUNDING_RULES, _parse_json
+from app.agents.base import _parse_json
+from app.agents.prompts import system
+from app.agents.evidence import locate
 from app.agents.llm import AgentError, LLMClient
 from app.config import get_settings
-from app.rag.context import QUERY_VERSION, assistant_queries, compact, context, format_hits
+from app.rag.context import facts, QUERY_VERSION, assistant_queries, context, format_hits
 from app.rag.pipeline import KnowledgeBase
 
 
@@ -20,10 +23,6 @@ class Citation(BaseModel):
 class Answer(BaseModel):
     answer: str = Field(min_length=1)
     citations: list[Citation] = Field(default_factory=list)
-
-
-def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().lower()
 
 
 def _context(hits: list[dict]) -> str:
@@ -60,16 +59,17 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
     status = bool(re.search(r"\b(status|track|progress|overdue|health)\b", search, re.I))
     passages = format_hits(kept, chunks, status) if chunks is not None else _context(kept)
     conversation = "\n".join(f"{turn['role']}: {turn['content']}" for turn in history)
+    conversation = " ".join(conversation.split()[-350:])
     prompt = (
         "Answer the latest question using ONLY the retrieved project document context. "
         "Conversation history may clarify the question, but is not evidence. If the context does not "
         "answer it, say that the documents do not say. Return ONLY JSON in this shape: "
         '{"answer":"...","citations":[{"source":"filename","evidence":"exact quote"}]}. '
-        "Cite each factual claim with a word-for-word quote from its source.\n\n"
-        f"Conversation history:\n{conversation}\n\nQuestion: {question}\n\nContext:\n{passages}"
+        "Cite each factual claim with a word-for-word quote from its source. Use computed facts for status. When sources conflict include both facts and cite both. If absent return no citations.\n\n"
+        f"Conversation history:\n{conversation}\n\nQuestion: {question}\n\nContext:\n<documents>\n{passages}\n</documents>"
     )
     for attempt in range(2):
-        raw = llm.generate(GROUNDING_RULES, prompt)
+        raw = llm.generate(system("assistant"), prompt)
         try:
             result = Answer.model_validate(_parse_json(raw))
             break
@@ -78,15 +78,16 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
                 raise AgentError("Assistant did not return valid JSON after retry.") from exc
             prompt += "\n\nYour previous reply was invalid. Return only the requested JSON object."
 
-    verified = []
-    for citation in result.citations:
-        quote = _norm(citation.evidence)
-        if len(quote) < 8:
-            continue
-        if any(hit["metadata"]["filename"] == citation.source and any(quote in _norm(t) for t in (hit["text"], compact(hit)))
-               for hit in kept):
-            verified.append({"source": citation.source, "evidence": citation.evidence})
-    if not verified:
+    if not result.citations:
+        return {"answer": "The supplied document excerpts do not contain this information.",
+                "citations": [], "grounded": False}
+    if len(result.answer.split()) > 120 or not all(locate(c, kept) for c in result.citations):
         return {"answer": "I couldn't verify an answer in the uploaded documents.",
                 "citations": [], "grounded": False}
-    return {"answer": result.answer, "citations": verified, "grounded": True}
+    computed = facts(chunks, date.today()) if chunks and status else {}
+    supported = " ".join(c.evidence for c in result.citations) + " " + str(computed)
+    if not set(re.findall(r"\d+", result.answer)) <= set(re.findall(r"\d+", supported)):
+        return {"answer": "I couldn't verify an answer in the uploaded documents.",
+                "citations": [], "grounded": False}
+    return {"answer": result.answer, "facts": computed, "citations": [c.model_dump() for c in result.citations],
+            "grounded": True}
