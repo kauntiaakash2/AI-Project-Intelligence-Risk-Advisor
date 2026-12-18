@@ -11,6 +11,7 @@ if not __package__:
 
 from scripts.eval_retrieval import AGENTS, SECTIONS, contains, estimate, parser_for, run
 from app.agents.base import _norm
+from app.agents.evidence import consolidate
 from app.agents.llm import get_llm
 
 
@@ -98,7 +99,7 @@ def extract(kb, chunks, facts, model, oracle=False, pause=0):
         runs[cls.name] = result.model_dump()
         if hits and isinstance(model, Script):
             sizes[cls.name] = estimate(model.calls[-1])
-    return runs, selected, sizes
+    return consolidate(runs), selected, sizes
 
 
 def diagnose(kb, chunks, facts, args):

@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import time
 
+from app.agents.evidence import consolidate
 from app.agents.blocker_agent import BlockerAgent
 from app.agents.llm import AgentError, LLMClient
 from app.agents.risk_agent import RiskAgent
@@ -33,4 +34,4 @@ def run_agents(kb: KnowledgeBase, llm: LLMClient, which: str = "all",
         if out and pause > 0:
             time.sleep(pause)
         out["blockers"] = BlockerAgent(kb, llm, today=today).run().model_dump()
-    return out
+    return consolidate(out)

@@ -44,6 +44,7 @@ class Deliverable(EvidenceItem):
 
 
 class Responsibility(EvidenceItem):
+    support: list[dict] = Field(default_factory=list)
     person: Optional[str] = None
     role_or_task: str
 

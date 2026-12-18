@@ -102,6 +102,7 @@ class GroqClient:
             resp = self.client.chat.completions.create(
                 model=self.model,
                 temperature=0,
+                seed=7,
                 response_format={"type": "json_object"},   # JSON mode: prompt already says "JSON"
                 messages=[{"role": "system", "content": system},
                           {"role": "user", "content": prompt}],

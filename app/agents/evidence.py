@@ -70,3 +70,70 @@ def verify(result, hits, today):
             item.due_date_iso = iso(getattr(item, "due_date", None))
             if isinstance(item, Risk):
                 classify_risk(item, today)
+
+
+def tokens(text):
+    return set(re.findall(r"\w+", norm(text)))
+
+
+def overlap(left, right):
+    a, b = tokens(left), tokens(right)
+    return len(a & b) / max(1, len(a | b))
+
+
+def title(item):
+    return next((item.get(k) for k in ("task", "story", "risk", "person", "name", "description")
+                 if item.get(k)), "")
+
+
+def same_issue(a, b):
+    if a.get("conflict") or b.get("conflict"):
+        return False
+    if a.get("due_date") and b.get("due_date") and a["due_date"] != b["due_date"]:
+        return False
+    return (overlap(title(a), title(b)) >= .85 or
+            (a["source"] == b["source"] and norm(a["evidence"]) == norm(b["evidence"])))
+
+
+def consolidate(analysis):
+    """Apply precedence across completed agent results without mutating saved snapshots."""
+    seen = []
+    for agent, key in (("blockers", "blockers"), ("blockers", "pending_decisions"),
+                       ("blockers", "action_items"), ("risks", "risks")):
+        group = analysis.get(agent, {})
+        if key not in group:
+            continue
+        group[key] = [row for row in group[key] if not row["verified"] or
+                      not any(same_issue(previous, row) for previous in seen)]
+        seen.extend(row for row in group[key] if row["verified"])
+    return analysis
+
+
+def canonicalize(result):
+    def key(item):
+        return not item.verified, item.source, item.chunk_index or 0, norm(title(item.model_dump())), item.evidence
+
+    for section, items in vars(result).items():
+        if not isinstance(items, list) or not items or not isinstance(items[0], EvidenceItem):
+            continue
+        kept = []
+        for item in sorted(items, key=lambda i: (not i.verified, -len(i.evidence), key(i), str(i))):
+            if section == "responsibilities":
+                item.support = []
+            name = title(item.model_dump())
+            match = next((other for other in kept if other.verified == item.verified
+                          and overlap(name, title(other.model_dump())) >= .85), None)
+            if not match or (not item.verified and item.source != match.source):
+                kept.append(item)
+                continue
+            for attr in ("due_date", "owner"):
+                a, b = getattr(item, attr, None), getattr(match, attr, None)
+                if a and b and norm(a) != norm(b):
+                    item.conflict = match.conflict = True
+            if (item.conflict or match.conflict) and key(item) != key(match):
+                kept.append(item)
+            elif section == "responsibilities" and item.verified and item.person and (
+                    norm(item.role_or_task) != norm(match.role_or_task)):
+                match.role_or_task += "; " + item.role_or_task
+                match.support.append({"source": item.source, "evidence": item.evidence})
+        items[:] = sorted(kept, key=key)

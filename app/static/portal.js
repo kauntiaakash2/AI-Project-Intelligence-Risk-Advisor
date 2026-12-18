@@ -264,6 +264,9 @@ function resultCard(title, details, item, severity = null) {
     evidence.appendChild(node("span", "evidence-source", `Source: ${item.source || "unknown"}`));
     card.appendChild(evidence);
   }
+  for (const support of item.support || []) {
+    card.appendChild(node("p", "evidence-box", `“${support.evidence}” · ${support.source}`));
+  }
   return card;
 }
 

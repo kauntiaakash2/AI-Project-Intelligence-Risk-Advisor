@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.rag.context import QUERY_VERSION, QUERIES, context, format_hits
 from app.rag.pipeline import KnowledgeBase
 
-from app.agents.evidence import verify, norm as _norm
+from app.agents.evidence import verify, canonicalize, norm as _norm
 from app.agents.prompts import system
 
 logger = logging.getLogger(__name__)
@@ -120,6 +120,7 @@ class BaseAgent:
             raise AgentError(f"{self.name}: model did not return valid JSON after retry.")
 
         self._verify(result, hits)
+        canonicalize(result)
         if chunks and (len(hits) < len(chunks) or any(h.get("partial") for h in hits)):
             result.not_found.append(f"Partial coverage: {len(hits)} of {len(chunks)} chunks shown.")
         return result

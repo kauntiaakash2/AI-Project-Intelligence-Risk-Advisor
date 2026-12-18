@@ -151,3 +151,32 @@ def test_assistant_refusal_and_numbers(tmp_path):
         dict(evidence=path.read_text(),source=path.name)]))
     assert "verify" in answer_question(kb, model, "How many?")["answer"]
     assert model.generate.call_count == 2
+
+
+def test_precedence_and_stable_merge():
+    from app.agents.evidence import canonicalize, consolidate
+    from app.agents.schemas import ScopeResult
+    row = dict(verified=True, source="notes", evidence="Archive unavailable until repairs.",description="Repairs")
+    results = consolidate({"risks":{"risks":[row]}, "blockers":{"blockers":[row],"pending_decisions":[row]}})
+    assert results["risks"]["risks"] == results["blockers"]["pending_decisions"] == []
+    people = [dict(row,person="Lee",role_or_task=role,evidence="Lee owns "+role) for role in ("design","QA")]
+    dates = [dict(row,name="Launch",due_date=d,evidence="Launch due "+d) for d in ("1 May","5 May")]
+    a = ScopeResult(responsibilities=people,milestones=dates,goals=[row,row])
+    b = ScopeResult(responsibilities=people[::-1],milestones=dates[::-1],goals=[row])
+    canonicalize(a)
+    canonicalize(b)
+    assert a == b and len(a.goals) == len(a.responsibilities) == 1
+    assert a.responsibilities[0].support and len(a.milestones) == 2 and all(x.conflict for x in a.milestones)
+
+
+def test_stability_and_seed():
+    from scripts.stability_check import compare
+    from tests.test_agents import _FakeGroq
+    from app.agents.llm import GroqClient
+    fake = _FakeGroq()
+    GroqClient("fake","test",client=fake).generate("sys","user")
+    assert fake.requests[0]["seed"] == 7
+    def result(*names):
+        return {"scope":{"goals":[dict(description=name,verified=True) for name in names]}}
+    report = compare([result("a","b"),result("b","c")])["scope.goals"]
+    assert report == {"pairwise_jaccard":[1/3],"always_present":["b"]}
