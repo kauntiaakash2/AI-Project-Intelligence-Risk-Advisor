@@ -762,3 +762,6 @@
   .portal-page .direct-action { transition: none; scale: none; }
   .direct-action[aria-busy=true] svg { animation: none; }
 }
+
+/* Prevent an in-flight anchor animation from overshooting when documents load. */
+html:has(#model-settings:target) { scroll-behavior: auto; }

@@ -392,7 +392,12 @@ function initWorkspace() {
   fileInput.addEventListener("change", () => uploadFiles(fileInput.files));
   document.getElementById("refreshDocsBtn").addEventListener("click", loadDocuments);
   initModelSettings();
-  loadDocuments();
+  loadDocuments().then(() => {
+    // The document list above the anchor can grow after the browser's initial jump.
+    if (location.hash === "#model-settings") {
+      document.getElementById("model-settings").scrollIntoView({ block: "start" });
+    }
+  });
 }
 
 function initSourceSearch() {
