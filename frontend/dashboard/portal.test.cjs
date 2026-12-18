@@ -42,7 +42,8 @@ async function page(t, name, fixtures = {}, cache = {}) {
     const path = url.replace("/projects/northstar", "");
     calls.push((options.method || "GET") + " " + path);
     if (!(path in api)) errors.push("Unexpected request " + path);
-    return { ok: !api[path]?.detail, json: async () => api[path] };
+    return { ok: !api[path]?.detail, json: async () => api[path],
+      headers: { get: key => key === "X-Model-Calls" ? fixtures.modelCalls : null } };
   };
   window.eval(asset("portal.js"));
   window.eval(asset("assistant-widget.js"));
@@ -225,4 +226,31 @@ test("health details open at zero and explain missing evidence on older reports"
     } else if (drivers.length) assert.match(details.textContent, /Waiting on approval/);
     else assert.match(details.textContent, /No verified supporting details/);
   }
+});
+
+for (const [name, button, status, endpoint, data, count] of [
+  ["agents", "#runAllAgentsBtn", "#agentsStatusBanner", "/analyze?agent=all&partial=true",
+    { scope: {}, risks: {}, blockers: {} }, "3"],
+  ["documentation", "#generateDocsBtn", "#generatedDocsStatus", "/documentation",
+    { user_stories: [{ story: "New draft" }] }, "1"],
+  ["health", "#scoreHealthBtn", "#scoreHealthStatus", "/health-score?industry=auto&refresh=true",
+    { analysis: {}, score: null, method: "Insufficient evidence" }, "3"],
+]) {
+  test(name + " submits every explicit run and displays measured calls", async t => {
+    const { find, calls } = await page(t, name, { [endpoint]: data, modelCalls: count },
+      { analysis: { scope: {} }, documentation: { action_items: [] } });
+    for (let i = 0; i < 2; i++) {
+      find(button).click();
+      await tick();
+      assert.ok(find(status).textContent.includes(count + " model call"), find(status).textContent);
+    }
+    assert.deepEqual(calls.filter(c => c.startsWith("POST")), Array(2).fill("POST " + endpoint));
+  });
+}
+
+test("no indexed sources cannot look like successful generation", async t => {
+  const { find } = await page(t, "documentation", { "/documentation": {}, modelCalls: "0" });
+  find("#generateDocsBtn").click();
+  await tick();
+  assert.match(find("#generatedDocsStatus").textContent, /No model calls/);
 });

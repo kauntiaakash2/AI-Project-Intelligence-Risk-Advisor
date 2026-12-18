@@ -14,11 +14,18 @@ function projectPath(path) {
   return `/projects/${encodeURIComponent(projectId)}${path}`;
 }
 
-async function request(path, options = {}) {
+async function request(path, options = {}, run = null) {
   const response = await fetch(path, options);
+  if (run) run.calls = response.headers?.get("X-Model-Calls");
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `Request failed (HTTP ${response.status})`);
   return data;
+}
+
+function runSummary(run) {
+  if (run.calls == null) return "";
+  if (run.calls === "0") return "No model calls. Check that project documents are indexed. ";
+  return run.calls + (run.calls === "1" ? " model call. " : " model calls. ");
 }
 
 function cacheKey(name) {
@@ -95,7 +102,7 @@ function actionButton(id, label, icon) {
   return `<button type="button" class="btn direct-action" ${attributes} ${id === "updateInsights" ? "disabled" : ""}>
     <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[icon]}"/></svg>
-    ${label}${icon === "download" ? "" : icon === "health" ? " · May use model" : " · Uses model"}</button>`;
+    ${label}${icon === "download" ? "" : icon === "health" ? " · Uses 3 model calls" : " · Uses model"}</button>`;
 }
 
 function htmlForPage() {
@@ -862,7 +869,9 @@ async function runAgents(which, statusTarget, confirmedCalls = null) {
     const params = new URLSearchParams({ agent: which });
     if (confirmedCalls !== null) params.set("confirmed_calls", confirmedCalls);
     else if (which === "all") params.set("partial", "true");
-    const { _failures = {}, ...results } = await request(projectPath(`/analyze?${params}`), options);
+    const run = {};
+    const { _failures = {}, ...results } = await request(projectPath(`/analyze?${params}`), options, run);
+    if (run.calls === "0") throw new Error(runSummary(run));
     analysis = { ...analysis, ...results };
     saveCache("analysis", analysis);
     saveCache("localFindings", which !== "all" || Object.keys(_failures).length > 0);
@@ -870,9 +879,9 @@ async function runAgents(which, statusTarget, confirmedCalls = null) {
     const failed = Object.entries(_failures);
     if (failed.length) {
       const reasons = failed.map(([name, message]) => `${name} agent failed: ${message}`);
-      showStatus(statusTarget, `${Object.keys(results).length} of ${wanted.length} results updated. ${reasons.join(" · ")}`, true);
+      showStatus(statusTarget, runSummary(run) + `${Object.keys(results).length} of ${wanted.length} results updated. ${reasons.join(" · ")}`, true);
     } else {
-      showStatus(statusTarget, "Analysis complete. Unconfirmed findings need review.");
+      showStatus(statusTarget, runSummary(run) + "Analysis complete. Unconfirmed findings need review.");
     }
   } catch (error) {
     showStatus(statusTarget, error.message, true);
@@ -946,13 +955,15 @@ function initDocumentation() {
     button.setAttribute("aria-busy", "true");
     showStatus(status, "Generating grounded drafts...");
     try {
-      const data = await request(projectPath("/documentation"), { method: "POST" });
+      const run = {};
+      const data = await request(projectPath("/documentation"), { method: "POST" }, run);
+      if (run.calls === "0") throw new Error(runSummary(run));
       saveCache("documentation", data);
       renderDocumentDetails(results, data);
       const count = draftItemCount(data);
       document.getElementById("downloadDrafts").hidden = count === 0;
-      showStatus(status, count ? "Drafts ready. Review unconfirmed entries before use."
-        : "No draft items were generated from the current documents.");
+      showStatus(status, runSummary(run) + (count ? "Drafts ready. Review unconfirmed entries before use."
+        : "No draft items were generated from the current documents."));
     } catch (error) { showStatus(status, `Generation failed: ${error.message}`, true); }
     finally {
       button.removeAttribute("aria-busy");
@@ -1645,14 +1656,18 @@ function initHealth() {
   button.addEventListener("click", async () => {
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
-    showStatus(status, "Calculating from project documents...");
+    showStatus(status, "Running all three agents for a fresh health report…");
     try {
       const industry = encodeURIComponent(document.getElementById("industrySelect").value);
-      const data = await request(projectPath(`/health-score?industry=${industry}`), { method: "POST" });
+      const run = {};
+      const data = await request(projectPath(`/health-score?industry=${industry}&refresh=true`), { method: "POST" }, run);
       renderHealthPage(data);
       try {
-        saveCache("health", data);
-        showStatus(status, "");
+        if (data.analysis) {
+          saveCache("analysis", data.analysis);
+          saveCache("localFindings", false);
+        }
+        showStatus(status, runSummary(run) + "Health report updated.");
       } catch {
         sessionStorage.removeItem(cacheKey("health"));
         showStatus(status, "Results are visible but could not be saved in this browser.");

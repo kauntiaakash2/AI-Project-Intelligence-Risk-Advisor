@@ -69,7 +69,7 @@ The server captures the inventory before generation and writes the complete resu
 | POST | `/projects/{project_id}/health-score` | Project Health Score |
 | POST | `/projects/{project_id}/ask` | Ask Project |
 
-Use `/docs` for request schemas. Upload multipart field `file`, query with `query` and `k`, and ask with `question` and optional `history`. Analysis accepts `agent=all|scope|risks|blockers`. Health accepts `industry=auto` or a named profile. Refresh is synchronous. Model configuration errors return HTTP 503 and agent failures return HTTP 502.
+Use `/docs` for request schemas. Upload multipart field `file`, query with `query` and `k`, and ask with `question` and optional `history`. Analysis accepts `agent=all|scope|risks|blockers`. Health accepts `industry=auto` or a named profile. The Health button sends `refresh=true` to run all three agents, even with a current snapshot. Opening the page only reads the dashboard. Successful analyze, documentation and health-score responses report application-level model invocations in `X-Model-Calls`. This includes schema retries and excludes internal provider and SDK retries. Refresh is synchronous. Model configuration errors return HTTP 503 and agent failures return HTTP 502.
 
 ## Configuration
 

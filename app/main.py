@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Path as APIPath, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Path as APIPath, Request, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -156,6 +156,24 @@ def project_dashboard(project_id: ProjectId):
     return dashboard(KnowledgeBase(project_id))
 
 
+class RunModel:
+    """Count calls made by this request, excluding transport retries inside the SDK."""
+
+    def __init__(self, response):
+        self.client = get_llm()
+        self.model = getattr(self.client, "model", "unrecorded")
+        self.response = response
+        self.calls = 0
+        if response is not None:
+            response.headers["X-Model-Calls"] = "0"
+
+    def generate(self, system, prompt):
+        self.calls += 1
+        if self.response is not None:
+            self.response.headers["X-Model-Calls"] = str(self.calls)
+        return self.client.generate(system, prompt)
+
+
 def _full_analysis(kb, llm, *, refresh=False, documents=None, windows=None, partial=False):
     if documents is None:
         documents = kb.documents()
@@ -193,7 +211,7 @@ def analysis_plan(project_id: ProjectId):
 
 @app.post("/projects/{project_id}/analyze")
 def analyze(project_id: ProjectId, agent: str = "all", body: AnalyzeRequest | None = None,
-            confirmed_calls: int | None = None, partial: bool = False):
+            confirmed_calls: int | None = None, partial: bool = False, response: Response = None):
     """Run the Milestone 2 agents. agent = all | scope | risks | blockers"""
     try:
         kb = KnowledgeBase(project_id)
@@ -202,8 +220,8 @@ def analyze(project_id: ProjectId, agent: str = "all", body: AnalyzeRequest | No
             windows = plan_windows(kb)
             if agent != "all" or not windows or confirmed_calls != len(windows) * len(AGENT_NAMES):
                 raise HTTPException(409, "Review and confirm the current analysis plan first.")
-            return _full_analysis(kb, get_llm(), windows=windows, documents=documents)
-        llm = get_llm()
+            return _full_analysis(kb, RunModel(response), windows=windows, documents=documents)
+        llm = RunModel(response)
         if agent == "all":
             return _full_analysis(kb, llm, partial=partial)
         return run_agents(kb, llm, which=agent,
@@ -215,12 +233,14 @@ def analyze(project_id: ProjectId, agent: str = "all", body: AnalyzeRequest | No
 
 
 @app.post("/projects/{project_id}/documentation")
-def generate_documentation(project_id: ProjectId):
+def generate_documentation(project_id: ProjectId, response: Response = None):
+    if response is not None:
+        response.headers["X-Model-Calls"] = "0"
     kb = KnowledgeBase(project_id)
     if not kb.documents():
         return DocumentationResult(not_found=["No documents have been indexed for this project."])
     try:
-        return DocumentationAgent(kb, get_llm()).run()
+        return DocumentationAgent(kb, RunModel(response)).run()
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))
     except AgentError as exc:
@@ -228,17 +248,25 @@ def generate_documentation(project_id: ProjectId):
 
 
 @app.post("/projects/{project_id}/health-score")
-def project_health_score(project_id: ProjectId, industry: str = "auto"):
+def project_health_score(project_id: ProjectId, industry: str = "auto", refresh: bool = False,
+                         response: Response = None):
+    if response is not None:
+        response.headers["X-Model-Calls"] = "0"
     kb = KnowledgeBase(project_id)
     if industry not in {"auto", "general", "software", "education", "healthcare", "finance", "commerce"}:
         raise HTTPException(400, f"Unknown industry '{industry}'.")
     documents = kb.documents()
     try:
         # Keep the document breakdown and the score tied to the same analysis.
-        snapshot = dashboard(kb)
-        analysis = snapshot["analysis"]
-        if not analysis or snapshot["stale"]:
-            analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
+        if refresh:
+            if not documents:
+                raise HTTPException(409, "Upload documents before running health analysis.")
+            analysis = _full_analysis(kb, RunModel(response), refresh=True, documents=documents)
+        else:
+            snapshot = dashboard(kb)
+            analysis = snapshot["analysis"]
+            if not analysis or snapshot["stale"]:
+                analysis = _full_analysis(kb, RunModel(response), documents=documents) if documents else {}
         return {**score_project_health(analysis, industry=industry),
                 "documents": documents, "analysis": analysis}
     except LLMConfigError as exc:

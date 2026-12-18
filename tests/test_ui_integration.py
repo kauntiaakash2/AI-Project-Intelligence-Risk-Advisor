@@ -94,3 +94,32 @@ def test_missing_original_preserves_index(tmp_path, monkeypatch):
     response = client.post(root + "/reindex")
     assert response.status_code == 409 and "b.txt" in response.json()["detail"]
     assert client.get(root + "/documents").json() == before
+
+
+def test_repeated_run_buttons_reach_groq_sdk(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from app.agents.llm import GroqClient
+
+    sdk = Mock()
+    create = sdk.chat.completions.create
+    create.return_value.choices = [SimpleNamespace(message=SimpleNamespace(content="{}"))]
+    model = GroqClient("", "openai/gpt-oss-120b", client=sdk)
+    monkeypatch.setattr(main, "get_llm", lambda: model)
+    assert client.post(root + "/health-score?refresh=true").status_code == 409
+    upload("brief.txt", "A pilot rollout is scheduled for Monday.")
+    assert create.call_count == 0
+    for endpoint, expected in [
+        ("/analyze?agent=scope", 1), ("/analyze?agent=risks", 1), ("/analyze?agent=blockers", 1),
+        ("/analyze?agent=all&partial=true", 3), ("/documentation", 1),
+        ("/health-score?refresh=true", 3),
+    ]:
+        for _ in range(2):
+            create.reset_mock()
+            response = client.post(root + endpoint)
+            assert response.is_success, response.text
+            assert client.get(root + "/dashboard").is_success
+            assert create.call_count == expected == int(response.headers["X-Model-Calls"])
+    create.reset_mock()
+    assert client.post(root + "/health-score").headers["X-Model-Calls"] == "0"
+    assert not create.called
