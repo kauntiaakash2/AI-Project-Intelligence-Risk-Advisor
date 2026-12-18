@@ -102,6 +102,7 @@ class BaseAgent:
             hits = self.gather_context()
         else:
             self.chunks = hits = window
+        self.shown = hits
         if not hits:
             return self.result_model(not_found=["No documents have been indexed for this project."])
 

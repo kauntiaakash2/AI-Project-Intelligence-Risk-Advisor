@@ -902,3 +902,11 @@ html:has(#model-settings:target) { scroll-behavior: auto; }
   white-space: normal;
   margin-top: 10px;
 }
+
+.agent-coverage { padding: 12px 18px; overflow-wrap: anywhere; }
+.portal-page :is(.agent-run-btn, .direct-action, #runWindowsBtn) {
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+  max-width: 100%;
+}

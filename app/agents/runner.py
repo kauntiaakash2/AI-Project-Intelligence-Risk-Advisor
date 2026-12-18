@@ -33,12 +33,14 @@ def run_agents(kb: KnowledgeBase, llm: LLMClient, which: str = "all",
         options = {"scope": scope_result} if cls is RiskAgent else {}
         agent = cls(kb, llm, today=today, **options)
         merged = cls.result_model()
+        shown = []
         try:
             for window in windows or [None]:
                 if calls and pause > 0:
                     time.sleep(pause)
                 calls += 1
                 result = agent.run(window=window)
+                shown.extend(agent.shown)
                 for field, values in vars(result).items():
                     getattr(merged, field).extend(values)
         except AgentError as exc:
@@ -51,7 +53,17 @@ def run_agents(kb: KnowledgeBase, llm: LLMClient, which: str = "all",
             merged.not_found = ["Window-specific gaps: " + note for note in dict.fromkeys(merged.not_found)]
         if cls is ScopeAgent:
             scope_result = merged
+        total = len(shown)
+        if not windows:
+            if agent.chunks is not None:
+                total = len(agent.chunks)
+            elif hasattr(kb, "store"):
+                total = kb.store.count()
         out[cls.name] = merged.model_dump()
+        out[cls.name]["coverage"] = {
+            "documents": sorted({order(hit)[0] for hit in shown}),
+            "chunks_shown": len(shown), "chunks_total": total,
+        }
     if failures:
         out["_failures"] = failures
     return consolidate(out)

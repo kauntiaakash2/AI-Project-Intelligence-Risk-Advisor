@@ -37,7 +37,7 @@
       <label class="sr-only" for="assistantWidgetInput">Ask about this project</label>
       <input id="assistantWidgetInput" maxlength="1000" placeholder="Ask Aura a question…" required autocomplete="off">
       <canvas width="30" height="22" aria-hidden="true"></canvas>
-      <button type="submit" aria-label="Send question">
+      <button type="submit" aria-label="Ask model">Ask model
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>
     </form>

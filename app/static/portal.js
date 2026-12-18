@@ -95,7 +95,7 @@ function actionButton(id, label, icon) {
   return `<button type="button" class="btn direct-action" ${attributes} ${id === "updateInsights" ? "disabled" : ""}>
     <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[icon]}"/></svg>
-    ${label}</button>`;
+    ${label}${icon === "download" ? "" : icon === "health" ? " · May use model" : " · Uses model"}</button>`;
 }
 
 function htmlForPage() {
@@ -122,7 +122,7 @@ function htmlForPage() {
           <h3>Scope &amp; deliverables</h3>
           <p>Goals, milestones, owners and what done looks like.</p>
           <div class="agent-readout"><strong id="scopeMiniCount">—</strong><span>verified milestones</span></div>
-          <button type="button" class="agent-run-btn" data-agent="scope">Run scope agent <span aria-hidden="true">↗</span></button>
+          <button type="button" class="agent-run-btn" data-agent="scope">Run scope agent · Uses model <span aria-hidden="true">↗</span></button>
         </article>
         <article class="agent-card agent-card-risks">
           <div class="agent-card-top"><span class="agent-number">02 / RISK</span><span id="agentStatusRisks" class="status-pill status-idle">Idle</span></div>
@@ -130,7 +130,7 @@ function htmlForPage() {
           <h3>Risk &amp; forecast</h3>
           <p>Delivery threats and their stated severity.</p>
           <div class="agent-readout"><strong id="riskMiniCount">—</strong><span>verified risks</span></div>
-          <button type="button" class="agent-run-btn" data-agent="risks">Run risk agent <span aria-hidden="true">↗</span></button>
+          <button type="button" class="agent-run-btn" data-agent="risks">Run risk agent · Uses model <span aria-hidden="true">↗</span></button>
         </article>
         <article class="agent-card agent-card-blockers">
           <div class="agent-card-top"><span class="agent-number">03 / BLOCKERS</span><span id="agentStatusBlockers" class="status-pill status-idle">Idle</span></div>
@@ -138,7 +138,7 @@ function htmlForPage() {
           <h3>Blockers &amp; actions</h3>
           <p>Unresolved decisions, stalled work and the next owner action.</p>
           <div class="agent-readout"><strong id="blockerMiniCount">—</strong><span>verified blockers</span></div>
-          <button type="button" class="agent-run-btn" data-agent="blockers">Run blocker agent <span aria-hidden="true">↗</span></button>
+          <button type="button" class="agent-run-btn" data-agent="blockers">Run blocker agent · Uses model <span aria-hidden="true">↗</span></button>
         </article>
       </section>
       <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE SIGNAL</span><h2>Verified findings</h2></div><p>These charts update from the verified findings in this project.</p></div><div id="agentVisualization" class="portal-visualization"></div></section>
@@ -254,7 +254,10 @@ function resultCard(title, details, item, severity = null) {
     item.verified ? "Verified" : "Unconfirmed"));
   if (item.conflict) badges.appendChild(node("span", "badge badge-medium", "Conflicting accounts"));
   if (item.drafted) details.push("Suggested fields: " + item.drafted_fields.join(", ").replaceAll("_", " "));
-  if (item.field_unverified?.length) details.push("Unconfirmed fields: " + item.field_unverified.join(", "));
+  for (const field of item.field_unverified || []) {
+    details.push(field.replaceAll("_", " ") + " · not found in the quoted text");
+  }
+  if (item.related) details.push("Related issue: " + item.related);
   top.appendChild(badges);
   card.appendChild(top);
   details.filter(Boolean).forEach((detail) => card.appendChild(node("p", "item-details", detail)));
@@ -323,7 +326,7 @@ function findingSections(analysis) {
         [item.due_date ? `Due: ${item.due_date}` : "Due: Not stated"], item)],
       ["Deliverables", "deliverables", (item) => resultCard(item.name, [item.description], item)],
       ["Out of scope", "out_of_scope", (item) => resultCard(item.description, [], item)],
-      ["Responsibilities", "responsibilities", (item) => resultCard(item.person, [item.role_or_task], item)],
+      ["Responsibilities", "responsibilities", (item) => resultCard(item.person || "Person not stated", [item.role_or_task], item)],
     ]],
     ["Risks & forecast", analysis.risks, [
       ["Risks", "risks", (item) => resultCard(item.description, [
@@ -368,6 +371,12 @@ function renderAgentFindings(container, analysis) {
     summary.addEventListener("click", () => { scrollAfterOpen = !details.open; });
     details.appendChild(summary);
     if (data) {
+      const coverage = data.coverage;
+      if (coverage?.documents && coverage.chunks_total != null && coverage.chunks_shown != null) {
+        details.appendChild(node("p", "agent-coverage",
+          "Documents included: " + (coverage.documents.join(", ") || "none") +
+          "; chunks shown " + coverage.chunks_shown + " of " + coverage.chunks_total));
+      }
       groups.forEach(([title, field, makeCard]) =>
         details.appendChild(resultGroup(title, data[field] || [], makeCard)));
       if (data.not_found?.length) {
@@ -548,7 +557,7 @@ async function loadDocuments() {
 }
 
 function clearProjectResults() {
-  ["analysis", "documentation", "health", "conversation"].forEach((name) =>
+  ["analysis", "localFindings", "documentation", "health", "conversation"].forEach((name) =>
     sessionStorage.removeItem(cacheKey(name)));
 }
 
@@ -782,7 +791,9 @@ function renderAgentPage() {
   renderAgentFindings(document.getElementById("agentFindings"), analysis);
 }
 
+let analysisStarted = false;
 async function runAgents(which, statusTarget, confirmedCalls = null) {
+  analysisStarted = true;
   const runAll = document.getElementById("runAllAgentsBtn");
   if (which === "all") runAll.setAttribute("aria-busy", "true");
   const buttons = document.querySelectorAll("#runAllAgentsBtn, #runWindowsBtn, .agent-run-btn");
@@ -803,6 +814,7 @@ async function runAgents(which, statusTarget, confirmedCalls = null) {
     const { _failures = {}, ...results } = await request(projectPath(`/analyze?${params}`), options);
     analysis = { ...analysis, ...results };
     saveCache("analysis", analysis);
+    saveCache("localFindings", which !== "all" || Object.keys(_failures).length > 0);
     sessionStorage.removeItem(cacheKey("health"));
     const failed = Object.entries(_failures);
     if (failed.length) {
@@ -827,6 +839,14 @@ function initAgents() {
   banner.hidden = false;
   banner.className = "status-inline";
   document.getElementById("runAllAgentsBtn").addEventListener("click", () => runAgents("all", banner));
+  request(projectPath("/dashboard")).then(saved => {
+    if (analysisStarted || readCache("localFindings", false) || !saved.analysis) return;
+    saveCache("analysis", saved.analysis);
+    renderAgentPage();
+    if (saved.stale) showStatus(banner, "Documents changed since this analysis. Run the agents to update findings.");
+  }).catch(error => {
+    if (!analysisStarted) showStatus(banner, "Could not load saved findings. " + error.message, true);
+  });
   request(projectPath("/analysis-plan")).then(plan => {
     if (plan.windows <= 1) return;
     const button = node("button", "btn btn-outline", `Analyze all windows · ${plan.calls} model calls`);
@@ -835,7 +855,7 @@ function initAgents() {
     button.disabled = runAll.disabled;
     runAll.after(button);
     button.addEventListener("click", () => {
-      if (window.confirm(`Send ${plan.windows} windows for ${plan.calls} model calls? Retries may use extra quota.`)) {
+      if (window.confirm(`This will make ${plan.calls} model calls across ${plan.windows} windows. Continue? Retries may use extra quota.`)) {
         runAgents("all", banner, plan.calls);
       }
     });
@@ -1612,6 +1632,10 @@ function initDashboard() {
       const data = refresh
         ? await request(projectPath("/insights/refresh"), { method: "POST" })
         : await request(projectPath("/dashboard"));
+      if (refresh && data.analysis) {
+        saveCache("analysis", data.analysis);
+        saveCache("localFindings", false);
+      }
       renderDashboard(data);
       showStatus(status, refresh ? "Insights updated." : "");
     } catch (error) {

@@ -25,6 +25,8 @@ def summarize(result: dict) -> None:
     for agent, data in result.items():
         print(f"\n== {agent} ==")
         for key, items in data.items():
+            if not isinstance(items, list):
+                continue
             if key == "not_found":
                 for nf in items:
                     print(f"  not found: {nf}")

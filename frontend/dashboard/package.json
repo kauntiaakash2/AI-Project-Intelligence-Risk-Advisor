@@ -2,7 +2,8 @@
   "name": "project-intelligence-dashboard",
   "private": true,
   "scripts": {
-    "build": "esbuild dashboard.jsx profile.jsx scroll.js --bundle --minify --jsx=automatic --outdir=../../app/static/assets"
+    "build": "esbuild dashboard.jsx profile.jsx scroll.js --bundle --minify --jsx=automatic --outdir=../../app/static/assets",
+    "test": "node --test portal.test.cjs"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.5.0",
@@ -12,6 +13,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "jsdom": "^26.1.0"
   }
 }

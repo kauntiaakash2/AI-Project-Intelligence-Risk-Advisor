@@ -2099,3 +2099,12 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
     transition: none;
   }
 }
+
+.assistant-widget-form button[type="submit"] {
+  flex-basis: auto;
+  padding: 0 12px;
+  border-radius: 18px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.assistant-widget-form button[type="submit"] svg { display: none; }
