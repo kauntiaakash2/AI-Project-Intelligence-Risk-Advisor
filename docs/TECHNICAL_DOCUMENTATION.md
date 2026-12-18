@@ -53,6 +53,8 @@ The server captures the inventory before generation and writes the complete resu
 | PUT | `/settings/llm` | Update Llm Settings |
 | POST | `/projects/{project_id}/documents` | Upload Document |
 | GET | `/projects/{project_id}/documents` | List Documents |
+| GET | `/projects/{project_id}/index-status` | Compare stored and configured index versions |
+| POST | `/projects/{project_id}/reindex` | Rebuild embeddings from retained originals without calling the LLM |
 | DELETE | `/projects/{project_id}/documents/{doc_id}` | Delete Document |
 | POST | `/projects/{project_id}/query` | Query |
 | GET | `/projects/{project_id}/dashboard` | Project Dashboard |
@@ -106,3 +108,29 @@ Settings reads and writes require a matching `X-Admin-Token` when configured. Ot
 Uploads use random storage names and an extension allowlist. The application stops copying oversized files, removes the partial copy and returns HTTP 413. Set request limits at the network boundary too. Explicit generation sends retrieved document text and, for chat, recent conversation to the selected provider. Review confidentiality and treat uploaded instructions as untrusted. Missing retrieval context, unsupported scans and provider limits can affect completeness.
 
 Install `requirements-dev.txt` and run `EMBEDDING_BACKEND=hash python -m pytest -q`. Tests use temporary project stores and scripted responses. See [the test plan](TEST_PLAN.md) for the separate opt-in live flow.
+
+### Reviewing results in the portal
+
+Agents reads the saved dashboard on navigation. Each new agent result includes
+`coverage` with `documents`, `chunks_shown` and `chunks_total`. A partial run can
+leave individual results in the current tab until a full run succeeds. Older
+snapshots omit coverage. Generate lists suggested fields separately from source
+quotes and includes the suggestions in each Markdown download.
+
+Chat shows task counts when available for status questions. The
+`answer_confidence` field describes citation support. Refusals and reported
+conflicts receive low, a single verified source receives medium and multiple
+verified sources without a reported conflict receive high. Sources can still
+be incorrect or share the same underlying information.
+
+Workspace checks index versions on load and after uploads. Re-index documents
+uses the configured embedding backend. Keep the original files available.
+For files originally indexed through the CLI, supply the original directory
+to `scripts/reindex.py --project northstar --source DIRECTORY --yes`.
+Originals are checked before rebuilding. Writes happen per document, so an
+interrupted rebuild may leave a mix of versions. Refresh the workspace and
+retry. Re-indexing leaves existing findings intact. Run the agents explicitly
+to replace them.
+
+Run the offline portal tests with `npm test --prefix frontend/dashboard` after
+installing development dependencies in that directory.

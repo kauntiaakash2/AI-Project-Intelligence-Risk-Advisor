@@ -1,6 +1,5 @@
 """Rebuild indexed files from original upload bytes, preserving the upload timeline."""
 import argparse
-import hashlib
 import sys
 from pathlib import Path
 
@@ -19,16 +18,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     kb = KnowledgeBase(args.project)
     config = get_settings()
-    source = args.source or Path(config.upload_dir)/args.project
-    files = {hashlib.sha1(p.read_bytes()).hexdigest()[:12]: p for p in source.glob("*") if p.is_file()}
-    docs = kb.documents()
-    print(f"{len(docs)} documents, target {version(config)}")
-    for doc in docs:
-        if doc["doc_id"] not in files:
-            parser.error("Missing original bytes for " + doc["filename"])
-    if args.yes:
-        for doc in docs:
-            kb.ingest_file(files[doc["doc_id"]], doc["filename"])
+    try:
+        count = kb.reindex(args.source, preview=not args.yes)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(f"{count} documents, target {version(config)}")
 
 
 if __name__ == "__main__":

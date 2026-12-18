@@ -63,3 +63,34 @@ def test_answer_support_and_status(monkeypatch):
     model.reply.update(citations=[])
     assert ask()["answer_confidence"] == "low"
     assert model.calls == 4
+
+
+def test_index_status_and_rebuild(monkeypatch):
+    monkeypatch.setattr(main, "get_llm", lambda: 1 / 0)
+    assert not client.get(root + "/index-status").json()["out_of_date"]
+    monkeypatch.setenv("QUERY_VERSION", "legacy")
+    upload("project.txt", "Project plan. " * 300)
+    before = client.get(root + "/documents").json()[0]
+    monkeypatch.setenv("QUERY_VERSION", "hybrid")
+    assert client.get(root + "/index-status").json()["outdated_files"] == ["project.txt"]
+    result = client.post(root + "/reindex").json()
+    assert result["reindexed"] == 1 and not result["out_of_date"]
+    after = client.get(root + "/documents").json()[0]
+    assert after["uploaded_at"] == before["uploaded_at"]
+    assert after["chunks"] > before["chunks"]
+    monkeypatch.setenv("QUERY_VERSION", "legacy")
+    assert client.post(root + "/reindex").is_success
+    assert client.get(root + "/documents").json()[0]["chunks"] == before["chunks"]
+
+
+def test_missing_original_preserves_index(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "get_llm", lambda: 1 / 0)
+    upload("a.txt", "Initial project document")
+    original = tmp_path / "b.txt"
+    original.write_text("Additional file from CLI")
+    main.KnowledgeBase("integration").ingest_file(original)
+    before = client.get(root + "/documents").json()
+    monkeypatch.setenv("INDEX_VERSION", "future")
+    response = client.post(root + "/reindex")
+    assert response.status_code == 409 and "b.txt" in response.json()["detail"]
+    assert client.get(root + "/documents").json() == before

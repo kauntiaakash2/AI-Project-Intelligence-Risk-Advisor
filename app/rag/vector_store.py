@@ -77,6 +77,12 @@ class VectorStore:
             d["chunks"] += 1
         return sorted(docs.values(), key=lambda d: d["filename"])
 
+    def prune_chunks(self, doc_id: str, keep: set[str]) -> None:
+        ids = self.col.get(where={"doc_id": doc_id}, include=[])["ids"]
+        obsolete = set(ids) - keep
+        if obsolete:
+            self.col.delete(ids=list(obsolete))
+
     def delete_document(self, doc_id: str) -> None:
         self.col.delete(where={"doc_id": doc_id})
 

@@ -42,7 +42,7 @@ async function page(t, name, fixtures = {}, cache = {}) {
     const path = url.replace("/projects/northstar", "");
     calls.push((options.method || "GET") + " " + path);
     if (!(path in api)) errors.push("Unexpected request " + path);
-    return { ok: true, json: async () => api[path] };
+    return { ok: !api[path]?.detail, json: async () => api[path] };
   };
   window.eval(asset("portal.js"));
   window.eval(asset("assistant-widget.js"));
@@ -142,4 +142,39 @@ test("older drafts and new suggestion fields render and download", async t => {
     assert.ok(markdown.includes(part), part);
   }
   assert.ok(!markdown.includes("undefined"));
+});
+
+test("workspace reports outdated files and rebuilds only on request", async t => {
+  const { find, calls } = await page(t, "workspace", {
+    "/documents": [{ filename: hostile, chunks: 2, source_type: "txt" }],
+    "/index-status": { out_of_date: true, outdated_files: [hostile] },
+    "/reindex": { out_of_date: false, reindexed: 1 },
+  });
+  assert.ok(find(".doc-name").textContent.includes(hostile));
+  assert.ok(find("#indexMessage").textContent.includes(hostile));
+  const button = find("#reindexBtn");
+  assert.ok(!button.hidden && !find("#indexNotice").hidden);
+  button.click();
+  assert.ok(button.disabled && !find("#indexNotice progress").hidden);
+  await tick();
+  assert.ok(button.hidden && find("#indexNotice progress").hidden);
+  assert.match(find("#indexMessage").textContent, /Documents re-indexed: 1/);
+  assert.deepEqual(calls.filter(c => c.startsWith("POST")), ["POST /reindex"]);
+});
+
+test("workspace leaves current indexes alone", async t => {
+  const { find } = await page(t, "workspace", { "/index-status": { out_of_date: false } });
+  assert.ok(find("#indexNotice").hidden);
+});
+
+test("missing originals leave a readable, retryable workspace warning", async t => {
+  const { find } = await page(t, "workspace", {
+    "/index-status": { out_of_date: true },
+    "/reindex": { detail: "Missing original bytes for " + hostile },
+  });
+  find("#reindexBtn").click();
+  await tick();
+  assert.ok(!find("#reindexBtn").disabled && !find("#reindexBtn").hidden);
+  assert.ok(find("#indexMessage").textContent.includes(hostile));
+  assert.ok(find("#indexNotice progress").hidden);
 });

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import get_settings
-from app.ingestion.loader import load_document
+from app.ingestion.loader import document_id, load_document
 from app.models import IngestResult
 from app.rag.chunker import chunk_document
 from app.rag.embedder import get_embedder
@@ -34,8 +34,28 @@ class KnowledgeBase:
         self.project_id = project_id
         self.store = VectorStore(project_id)
 
+    def index_status(self):
+        target = version(get_settings())
+        outdated = [doc["filename"] for doc in self.documents() if doc["index_version"] != target]
+        return {"out_of_date": bool(outdated), "outdated_files": outdated, "index_version": target}
+
+    def reindex(self, source: Path | None = None, *, preview=False):
+        """Resolve every original before replacing any vectors. Never use display names as paths."""
+        folder = source or Path(get_settings().upload_dir) / self.project_id
+        docs = self.documents()
+        if not docs:
+            return 0
+        files = {document_id(p): p for p in folder.glob("*") if not p.is_symlink() and p.is_file()}
+        for doc in docs:
+            if doc["doc_id"] not in files:
+                raise ValueError("Missing original bytes for " + doc["filename"] + ". Upload it again.")
+        if not preview:
+            for doc in docs:
+                self.ingest_file(files[doc["doc_id"]], doc["filename"], rebuilding=True)
+        return len(docs)
+
     def ingest_file(self, path: str | Path, original_name: str | None = None,
-                    batch: str | None = None) -> IngestResult:
+                    batch: str | None = None, *, rebuilding=False) -> IngestResult:
         s = get_settings()
         doc = load_document(path, original_name)
         hybrid = s.query_version == QUERY_VERSION
@@ -54,6 +74,8 @@ class KnowledgeBase:
         # A multi-file picker selection arrives as separate requests with one batch ID.
         same = next((d for d in documents if d["doc_id"] == doc.doc_id
                      and d["filename"] == doc.filename), None)
+        if rebuilding and (not same or older_versions):
+            raise ValueError("Documents changed during re-indexing. Refresh and try again.")
         if same:
             upload = {key: same[key] for key in ("upload_kind", "uploaded_at", "upload_batch")
                       if same.get(key)}
@@ -67,8 +89,12 @@ class KnowledgeBase:
                 upload["upload_batch"] = batch
         for existing in older_versions:
             self.store.delete_document(existing["doc_id"])
-        self.store.delete_document(doc.doc_id)          # replace any older version
+        if not rebuilding:
+            self.store.delete_document(doc.doc_id)
         self.store.add_chunks(chunks, embeddings, {**upload, **metadata})
+        if rebuilding:
+            # Upsert first so an incompatible embedding dimension cannot erase the old index.
+            self.store.prune_chunks(doc.doc_id, {chunk.chunk_id for chunk in chunks})
         warnings = list(doc.metadata.get("warnings", []))
         if any(d["index_version"] != version(s) and d["filename"] != doc.filename for d in documents):
             warnings.append("Older index settings detected. Reindex this project with "

@@ -125,6 +125,21 @@ def list_documents(project_id: ProjectId):
     return KnowledgeBase(project_id).documents()
 
 
+@app.get("/projects/{project_id}/index-status")
+def index_status(project_id: ProjectId):
+    return KnowledgeBase(project_id).index_status()
+
+
+@app.post("/projects/{project_id}/reindex")
+def reindex(project_id: ProjectId):
+    kb = KnowledgeBase(project_id)
+    try:
+        count = kb.reindex()
+    except (ValueError, IngestionError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {**kb.index_status(), "reindexed": count}
+
+
 @app.delete("/projects/{project_id}/documents/{doc_id}")
 def delete_document(project_id: ProjectId, doc_id: str):
     KnowledgeBase(project_id).remove_document(doc_id)

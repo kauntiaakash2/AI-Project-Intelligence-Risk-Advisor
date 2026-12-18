@@ -9,6 +9,10 @@ from app.ingestion.parsers import PARSERS, IngestionError
 from app.models import Document
 
 
+def document_id(path: Path) -> str:
+    return hashlib.sha1(path.read_bytes()).hexdigest()[:12]
+
+
 def load_document(path: str | Path, original_name: str | None = None) -> Document:
     path = Path(path)
     name = original_name or path.name
@@ -30,7 +34,7 @@ def load_document(path: str | Path, original_name: str | None = None) -> Documen
     source_type, parser = PARSERS[ext]
     sections, metadata = parser(path)
 
-    digest = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
+    digest = document_id(path)
     return Document(
         doc_id=digest,
         filename=name,

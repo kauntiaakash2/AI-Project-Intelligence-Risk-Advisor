@@ -910,3 +910,11 @@ html:has(#model-settings:target) { scroll-behavior: auto; }
   min-height: 44px;
   max-width: 100%;
 }
+
+#indexNotice {
+  padding: 14px;
+  border: 1px solid #89b7ff70;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+#indexNotice :is(progress, button) { margin-top: 10px; max-width: 100%; }
