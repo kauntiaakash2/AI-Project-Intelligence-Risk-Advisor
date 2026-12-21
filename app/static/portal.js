@@ -1442,7 +1442,6 @@ let unmountHealthBento;
 function renderHealthPage(data, container = document.getElementById("scoreHealthResults")) {
   const report = document.createDocumentFragment();
   buildHealthReport(data, report);
-  showEvidenceWarnings(report, data);
   showHealthPanels(container, report);
 }
 
@@ -1604,14 +1603,6 @@ function buildHealthReport(data, container) {
   container.appendChild(evidence);
 }
 
-function showEvidenceWarnings(container, health) {
-  if (!health?.warnings?.length) return;
-  const warning = node("div", "panel dashboard-warning");
-  warning.appendChild(node("strong", "", "Evidence gaps"));
-  for (const message of health.warnings) warning.appendChild(node("p", "", message));
-  container.prepend(warning);
-}
-
 function initHealth() {
   const status = document.getElementById("scoreHealthStatus");
   const button = document.getElementById("scoreHealthBtn");
@@ -1705,7 +1696,6 @@ function renderDashboard(data) {
     }
     content.appendChild(notice);
   }
-  showEvidenceWarnings(content, data.health);
   const { risks = {}, blockers = {} } = data.analysis;
   const { score, dimensions } = data.health;
   const scores = [

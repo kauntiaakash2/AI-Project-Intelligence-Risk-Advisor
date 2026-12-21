@@ -187,12 +187,12 @@ test("health ignores an obsolete perfect score when delivery evidence is missing
   }, { health: { score: 100, industry_score: 100 } });
   const text = find("#scoreHealthResults").textContent;
   assert.match(text, /Insufficient delivery evidence/);
-  assert.match(text, /Unverified risks excluded/);
+  assert.doesNotMatch(text, /Evidence gaps|Unverified risks excluded/);
   assert.ok(!text.includes("100"));
   assert.ok(calls.includes("GET /dashboard"));
 });
 
-test("dashboard renders verified register risks and flags rejected quotes", async t => {
+test("dashboard shows verified register risks without the evidence gaps panel", async t => {
   const risk = { verified: true, origin: "register", description: hostile, severity: "high" };
   const { find } = await page(t, "dashboard", {
     "/dashboard": { document_count: 2, timestamp: "2026-01-01", model: "scripted",
@@ -200,7 +200,7 @@ test("dashboard renders verified register risks and flags rejected quotes", asyn
       health: { score: null, warnings: ["One unverified risk excluded."] } },
   });
   assert.match(find("#dashboardResults").textContent, /Top risks \(1\)/);
-  assert.match(find("#dashboardResults").textContent, /One unverified risk excluded/);
+  assert.doesNotMatch(find("#dashboardResults").textContent, /Evidence gaps|One unverified risk excluded/);
   assert.ok(find("#dashboardResults").textContent.includes(hostile));
 });
 
