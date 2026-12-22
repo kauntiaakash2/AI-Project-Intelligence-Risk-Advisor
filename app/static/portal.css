@@ -913,5 +913,37 @@
 .health-board .magic-bento__cell:has(.radar-tooltip:not([hidden])) { z-index: 1; }
 .health-board .magic-bento__card:has(.radar-tooltip:not([hidden])) { overflow: visible; }
 
+/* Work heat map. Look adapted from SevenUI (MIT), see workHeatmap in portal.js. */
+.heatmap-panel { --heat: #4f7cff; }
+.heatmap-switch { display: inline-flex; justify-self: start; width: max-content; gap: 4px; padding: 4px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 10px; }
+.heatmap-switch button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); font: 500 .84rem var(--font-sans); cursor: pointer; }
+.heatmap-switch button[aria-pressed=true] { background: #ffffff1f; color: white; }
+.heatmap-scroll { overflow-x: auto; }
+.heatmap { width: 100%; min-width: 440px; table-layout: fixed; border-collapse: collapse; font-size: .84rem; }
+.heatmap th { padding: 6px 8px 6px 0; text-align: left; font-weight: 500; color: var(--ink-primary); overflow-wrap: anywhere; }
+.heatmap thead th { font-size: .77rem; color: var(--ink-muted); }
+.heatmap thead th:not(:first-child) { text-align: center; padding-inline: 2px; }
+.heatmap th:first-child { position: sticky; left: 0; width: 24%; background: #10131d; }
+.heatmap td { padding: 2px; }
+.heatmap tfoot :is(th, td) { border-top: 1px solid var(--border); padding-top: 6px; }
+.heat { display: flex; align-items: center; justify-content: center; width: 100%; height: 36px; padding: 0; border: 0; border-radius: 6px; background: none; color: white; font: 600 .82rem var(--font-sans); font-variant-numeric: tabular-nums; }
+span.heat { color: var(--ink-muted); font-weight: 400; }
+.heat-1 { background: color-mix(in srgb, var(--heat) 18%, transparent); }
+.heat-2 { background: color-mix(in srgb, var(--heat) 36%, transparent); }
+.heat-3 { background: color-mix(in srgb, var(--heat) 56%, transparent); }
+.heat-4 { background: color-mix(in srgb, var(--heat) 82%, transparent); }
+span.heat-0 { background: #ffffff08; }
+button.heat { cursor: pointer; }
+button.heat:hover { box-shadow: inset 0 0 0 1px #ffffff80; }
+button.heat[aria-pressed=true] { box-shadow: inset 0 0 0 2px white; }
+:is(button.heat, .heatmap-switch button):focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.heatmap-legend { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 12px; color: var(--ink-muted); font-size: .77rem; }
+.heatmap-legend i { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; }
+.heatmap-detail h4 { margin: 14px 0 4px; font-size: .95rem; }
+.heatmap-tasks { max-height: 340px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.heatmap-tasks li { padding: 9px 0; border-top: 1px solid var(--border); }
+.heatmap-tasks :is(strong, small) { display: block; font-size: .85rem; }
+.heatmap-tasks small { color: var(--ink-muted); }
+
 /* Prevent an in-flight anchor animation from overshooting when documents load. */
 html:has(#model-settings:target) { scroll-behavior: auto; }

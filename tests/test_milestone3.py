@@ -6,8 +6,8 @@ from fastapi.testclient import TestClient
 
 from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
-from app.agents.health import score_project_health, supporting_measures
-from app.agents.task_rows import TaskRow
+from app.agents.health import open_tasks, score_project_health, supporting_measures
+from app.agents.task_rows import TaskRow, task_rows
 from app.main import app
 from app.rag.pipeline import KnowledgeBase
 
@@ -63,6 +63,19 @@ def test_health_score_uses_only_verified_findings_and_explains_formula():
     assert result["dimensions"]["blockers"]["verified_blockers"] == 1
     assert "heuristic" in result["method"]
     assert score_project_health({})["score"] is None
+
+
+def test_open_tasks_carry_the_problems_shown_on_the_heat_map():
+    chunk = {"metadata": {"source_type": "csv", "filename": "t.csv"}, "text": "\n".join([
+        "Task_ID: T-1 | Workstream: WS-1 | Task: Late | Owner: Ana | Baseline_Due: 2026-01-31 | Status: Blocked",
+        "Task_ID: T-2 | Workstream: (blank) | Task: Next | Owner: (blank) | Baseline_Due: 2026-02-15 | Status: Open",
+        "Task_ID: T-3 | Workstream: WS-1 | Task: Later | Owner: Bo | Baseline_Due: 2026-02-16 | Status: Open",
+        "Task_ID: T-4 | Workstream: WS-1 | Task: Old | Owner: Bo | Baseline_Due: 2026-01-01 | Status: Done"])}
+    tasks = open_tasks(task_rows([chunk]), dt.date(2026, 2, 1))
+    assert [(t["id"], t["workstream"], t["owner"], t["problems"]) for t in tasks] == [
+        ("T-1", "WS-1", "Ana", ["blocked", "overdue"]),
+        ("T-2", "No workstream", "No owner", ["due_soon", "no_owner"]),
+        ("T-3", "WS-1", "Bo", [])]
 
 
 def test_supporting_measures_come_from_the_task_list_and_quotes():
@@ -150,6 +163,7 @@ def test_milestone3_api_routes_are_offline(tmp_path, monkeypatch):
     assert health.json()["analysis"]["scope"]["goals"] == [{"verified": True}]
     assert health.json()["target"] == 75 and "industry" not in health.json()
     assert [m["key"] for m in health.json()["measures"]] == ["evidence_quality"]
+    assert health.json()["open_tasks"] == []
     answer = client.post("/projects/m3/ask", json={"question": QUOTE})
     assert answer.status_code == 200 and answer.json()["grounded"]
     assert client.post("/projects/m3/ask", json={"question": ""}).status_code == 422
