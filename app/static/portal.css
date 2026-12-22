@@ -968,8 +968,9 @@ button.heat[aria-pressed=true] { box-shadow: inset 0 0 0 2px white; }
 .coverage-line i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #78a6ff var(--read), #ffffff1f 0); }
 .coverage-close { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 1.2rem; cursor: pointer; }
 .coverage-close:hover { background: #ffffff1a; }
-.coverage-opener { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border: 1px solid #ffffff2b; border-radius: 99px; background: #121829; color: var(--ink-secondary); font: 500 .8rem var(--font-sans); cursor: pointer; }
-.coverage-opener:hover { border-color: #ffffff70; }
+.coverage-opener { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.coverage-opener::before { width: 11px; height: 11px; box-shadow: 0 0 0 4px #78a6ff33, 0 0 14px #78a6ff80; }
+.coverage-opener:hover::before { box-shadow: 0 0 0 7px #78a6ff40, 0 0 16px #78a6ff; }
 :is(.coverage-close, .coverage-opener):focus-visible { outline: 2px solid white; outline-offset: 1px; }
 @media (max-width: 480px) { .coverage-toast { left: 16px; bottom: 16px; } }
 @media (prefers-reduced-motion: no-preference) {
