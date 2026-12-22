@@ -62,5 +62,7 @@ class BlockerAgent(BaseAgent):
             if not any(row.name.lower() in text.lower() for row in new):
                 names = " and ".join(row.name for row in new)
                 setattr(item, label, names if label == "task" else f"{names}: {text}")
+            if label == "description" and len(new) == 1:      # the task list knows these; the model guesses
+                item.affected_work, item.owner = new[0].name, new[0].stated_owner or item.owner
             kept.append(item)
         return kept

@@ -42,6 +42,19 @@ def clean_source(source: str) -> str:
     return re.sub(r"^#+\s*|\s*\(chunk \d+\)\s*$", "", source.strip())
 
 
+def quotes_row(evidence: str, text: str) -> bool:
+    """True if the quote is whole cells of one task-list row, in order, with other cells left out."""
+    cells = [cell for part in re.split(r"\[?(?:\.{3}|\u2026)\]?", evidence)
+             for cell in map(_norm, part.split(" | ")) if cell.strip(" |")]
+    if len(cells) < 2:
+        return False
+    for line in text.splitlines():
+        row = iter(_norm(cell) for cell in line.split(" | "))
+        if all(any(cell.strip(" |") == value for value in row) for cell in cells):
+            return True
+    return False
+
+
 def _parse_json(raw: str) -> dict:
     raw = raw.strip()
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
@@ -151,7 +164,8 @@ class BaseAgent:
                     item.origin = "model"
                     item.verified = len(ev) >= 8 and any(
                         item.source == filename and ev in text for filename, text in sources
-                    )
+                    ) or any(item.source == h["metadata"]["filename"] and quotes_row(item.evidence, h["text"])
+                             for h in hits if h["metadata"].get("source_type") == "csv")
 
     # ---- merging ----
     @staticmethod

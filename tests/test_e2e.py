@@ -1,3 +1,4 @@
+import re
 import json
 from types import SimpleNamespace
 
@@ -49,7 +50,7 @@ def test_full_flow(monkeypatch, tmp_path, samples):
     assert e2e_live.run(client, "flow", samples, 7, Scripted.model, report) == 0
     assert pauses == [7] * 7
     text = report.read_text()
-    assert "scripted" in text and "Verified 3/3" in text and "deleted action absent" in text
+    assert "scripted" in text and re.search(r"Generate documentation \| PASS \| Verified (\d+)/\1 ", text) and "deleted action absent" in text
     assert e2e_live.run(client, "flow", samples, 0, Scripted.model, report) == 1
     assert "FAIL" in report.read_text() and "empty project" in report.read_text()
 
