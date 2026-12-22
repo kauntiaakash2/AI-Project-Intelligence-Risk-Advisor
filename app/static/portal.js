@@ -1008,166 +1008,96 @@ function radarAxes(data) {
   return radarOrder.filter(key => axes.has(key)).map(key => axes.get(key));
 }
 
+// Look adapted from the SevenUI comparison radar by Oğuzhan Yılmaz.
+// Copyright (c) 2026 SevenUI, MIT: https://sevenui.dev/terms
 function healthRadar(axes) {
-  const centre = { x: 200, y: 165 }, radius = 115;
+  const view = { width: 400, height: 330 }, centre = { x: 200, y: 165 }, radius = 115;
   const wrapper = node("div", "radar-interactive");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 400 330");
+  svg.setAttribute("viewBox", `0 0 ${view.width} ${view.height}`);
   svg.setAttribute("class", "radar-svg");
   svg.setAttribute("role", "group");
-  const keys = axes.map(axis => axis.key);
-  const labels = axes.map(axis => axis.label);
-  const dimensions = Object.fromEntries(axes.map(axis => [axis.key, axis]));
-  svg.setAttribute("aria-label", keys.map((key, index) =>
-    `${labels[index]} ${dimensions[key].score} of 100; target ${dimensions[key].target}`).join("; "));
-  const tooltip = node("div", "radar-tooltip");
-  tooltip.setAttribute("aria-live", "polite");
+  svg.setAttribute("aria-label", "Scores out of 100. " + axes.map(axis =>
+    `${axis.label}: project ${axis.score}, target ${axis.target}`).join("; "));
   const point = (index, value) => {
-    const angle = (-90 + index * 360 / keys.length) * Math.PI / 180;
-    return `${(centre.x + Math.cos(angle) * radius * value / 100).toFixed(1)},${(centre.y + Math.sin(angle) * radius * value / 100).toFixed(1)}`;
+    const angle = (-90 + index * 360 / axes.length) * Math.PI / 180;
+    return { x: centre.x + Math.cos(angle) * radius * value / 100, y: centre.y + Math.sin(angle) * radius * value / 100 };
   };
-  const shape = (values) => values.map((value, index) => point(index, value)).join(" ");
-  const add = (tag, attrs) => {
+  const shape = values => values.map((value, index) => {
+    const { x, y } = point(index, value);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const add = (tag, attrs, parent = svg) => {
     const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
     Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
-    svg.appendChild(element); return element;
+    parent.appendChild(element);
+    return element;
   };
-  keys.forEach((_, i) => {
-    const [x2, y2] = point(i, 100).split(",");
-    add("line", { class: "radar-axis", x1: centre.x, y1: centre.y, x2, y2 });
+  [20, 40, 60, 80, 100].forEach(level => add("polygon", { class: "radar-grid", points: shape(axes.map(() => level)) }));
+  axes.forEach((_, index) => {
+    const { x, y } = point(index, 100);
+    add("line", { class: "radar-grid", x1: centre.x, y1: centre.y, x2: x, y2: y });
   });
-  [20, 40, 60, 80, 100].forEach(level => {
-    add("polygon", { class: "radar-grid", points: shape(keys.map(() => level)) });
-    const [, y] = point(0, level).split(",");
-    if (level < 100) add("text", { class: "radar-scale", x: centre.x - 5, y: Number(y) + 4, "text-anchor": "end" }).textContent = level;
-  });
-  add("polygon", { class: "radar-target", points: shape(keys.map((key) => dimensions[key].target)) });
-  add("polygon", { class: "radar-actual", points: shape(keys.map((key) => dimensions[key].score)) });
-  const series = ["score", "target"].map(type => ({
-    type,
-    points: keys.map((key, index) => {
-      const [x, y] = point(index, dimensions[key][type]).split(",").map(Number);
-      return { index, x, y, type };
-    }),
-  }));
-  tooltip.hidden = true;
+  add("polygon", { class: "radar-target", points: shape(axes.map(axis => axis.target)) });
+  add("polygon", { class: "radar-actual", points: shape(axes.map(axis => axis.score)) });
+
+  const tooltip = node("div", "radar-tooltip");
   tooltip.setAttribute("role", "tooltip");
-  let selected;
+  tooltip.hidden = true;
+  const parts = axes.map(() => []);
+  let selected = null;
   const hide = () => {
+    if (selected !== null) parts[selected].forEach(part => part.classList.remove("is-selected"));
     selected = null;
     tooltip.hidden = true;
-    svg.querySelectorAll(".is-selected").forEach(el => el.classList.remove("is-selected"));
   };
-  const show = (id, anchor, title, lines, indices, type) => {
-    const bounds = svg.getBoundingClientRect();
-    if (selected !== id) {
-      selected = id;
-      svg.querySelectorAll("[data-dimension]").forEach(el => {
-        const matches = indices.some(i => keys[i] === el.dataset.dimension);
-        el.classList.toggle("is-selected", matches && (!el.dataset.type || type === el.dataset.type));
-      });
-      tooltip.replaceChildren(node("strong", "", title), ...lines.map(line => node("span", "", line)));
+  // Position is in the SVG's own units, so it works for the pointer and for keyboard focus.
+  const show = (index, at) => {
+    if (selected !== index) {
+      hide();
+      selected = index;
+      parts[index].forEach(part => part.classList.add("is-selected"));
+      const { label, score, target, detail, scored } = axes[index];
+      const line = (kind, name, value) => {
+        const row = node("div", `radar-tooltip-row is-${kind}`);
+        row.append(node("span", "", name), node("strong", "", value));
+        return row;
+      };
+      tooltip.replaceChildren(node("strong", "", label), line("actual", "Project score", score),
+        line("target", "Planning target", target));
+      if (detail) tooltip.appendChild(node("small", "", detail));
+      tooltip.appendChild(node("small", "", scored ? "One third of the overall score" : "Context only, not scored"));
       tooltip.hidden = false;
     }
-    const x = bounds.width * anchor.x / 400;
-    const y = bounds.height * anchor.y / 330;
-    const left = Math.max(0, Math.min(x - tooltip.offsetWidth / 2, bounds.width - tooltip.offsetWidth));
-    tooltip.style.left = left + "px";
-    tooltip.style.setProperty("--tip-x", (x - left) + "px");
-    const top = y - tooltip.offsetHeight - 14;
-    const header = document.querySelector(".portal-header");
-    const below = bounds.top + top < (header?.getBoundingClientRect().bottom || 0);
-    tooltip.classList.toggle("is-below", below);
-    tooltip.style.top = (below ? y + 14 : top) + "px";
-  };
-  const showPoint = (p, type = p.type) => {
-    const { score, target, scored, detail } = dimensions[keys[p.index]];
-    const gap = score - target;
-    const difference = gap < 0 ? Math.abs(gap) + " points below target" :
-      gap > 0 ? gap + " points above target" : "On target";
-    const lines = type === "target"
-      ? ["Planning target " + target + " · project score " + score]
-      : ["Project score " + score + " · target " + target];
-    if (type !== "target") {
-      if (detail) lines.push(detail);
-      lines.push(scored ? "Counts for one third of the overall score" : "For context only, not part of the score");
-    }
-    show(type + p.index, p, labels[p.index], [...lines, difference], [p.index], type);
+    const x = svg.clientWidth * at.x / view.width, y = svg.clientHeight * at.y / view.height;
+    const right = x + 14 + tooltip.offsetWidth <= svg.clientWidth;
+    tooltip.style.left = `${Math.max(0, right ? x + 14 : x - 14 - tooltip.offsetWidth)}px`;
+    tooltip.style.top = `${Math.max(0, Math.min(y + 14, svg.clientHeight - tooltip.offsetHeight))}px`;
   };
 
-  // Keep the interior interactive, even when a dimension has a zero score.
-  keys.forEach((key, i) => {
-    add("polygon", {
-      class: "radar-region", "data-axis": i, "aria-hidden": "true",
-      points: [`${centre.x},${centre.y}`, point(i - .5, 100), point(i, 100), point(i + .5, 100)].join(" "),
-    });
-  });
-  const bindFocus = (element, p, type) => {
-    const { score, target } = dimensions[keys[p.index]];
-    element.setAttribute("tabindex", "0");
-    element.setAttribute("role", "img");
-    element.setAttribute("aria-label", labels[p.index] + (type === "target" ? " planning target" : "") +
-      ": project " + score + " of 100, planning target " + target + " of 100");
-    element.addEventListener("focus", () => showPoint(p, type));
-    element.addEventListener("blur", hide);
-  };
-  for (const { type, points } of series) {
-    for (const p of points) {
-      const marker = add("circle", {
-        class: type === "score" ? "radar-point" : "radar-target-point",
-        "data-dimension": keys[p.index], "data-type": type, cx: p.x, cy: p.y, r: type === "score" ? 5 : 3,
-      });
-      bindFocus(marker, p, type);
-    }
-  }
-  keys.forEach((key, index) => {
-    const [x, y] = point(index, 113).split(",").map(Number);
+  axes.forEach(({ label: name, score, target, scored }, index) => {
+    const at = point(index, score);
+    parts[index].push(add("circle", { class: "radar-point", cx: at.x, cy: at.y, r: 3 }));
+    const { x, y } = point(index, 112);
     const side = Math.abs(x - centre.x) < 2 ? "middle" : x > centre.x ? "start" : "end";
-    const label = add("text", { class: "radar-label", x, "text-anchor": side });
-    if (!dimensions[key].scored) label.classList.add("is-supporting");
-    label.dataset.dimension = key;
-    const words = labels[index].split(" "), last = words.pop();
+    const label = add("text", { class: `radar-label${scored ? " is-scored" : ""}`, "text-anchor": side,
+      tabindex: 0, role: "img", "aria-label": `${name}: project ${score} of 100, target ${target}` });
     const top = side !== "middle" ? y - 3 : y < centre.y ? y - 11 : y + 9;
-    [words.join(" "), last].forEach((text, line) => {
-      const part = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
-      part.setAttribute("x", x);
-      part.setAttribute("y", top + line * 14);
-      part.textContent = text;
-      label.appendChild(part);
+    const words = name.split(" "), last = words.pop();
+    [words.join(" "), last].forEach((text, row) => {
+      add("tspan", { x, y: top + row * 14 }, label).textContent = text;
     });
-    bindFocus(label, series[0].points[index], "axis");
+    label.addEventListener("focus", () => show(index, at));
+    label.addEventListener("blur", hide);
+    parts[index].push(label);
   });
 
-  // Resolve nearby points and lines geometrically so SVG paint order cannot hide a target.
+  // The nearest axis answers, so a point at zero is as easy to read as any other.
   const inspect = event => {
-    const cursor = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
-    const distance = p => Math.hypot(cursor.x - p.x, cursor.y - p.y);
-    const closest = series.flatMap(s => s.points).reduce((a, b) => distance(a) <= distance(b) ? a : b);
-    if (distance(closest) <= 12) return showPoint(closest);
-    let edge;
-    for (const { type, points } of series) {
-      points.forEach((a, index) => {
-        const b = points[(index + 1) % points.length];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const lengthSquared = dx * dx + dy * dy;
-        if (!lengthSquared) return;
-        const t = ((cursor.x - a.x) * dx + (cursor.y - a.y) * dy) / lengthSquared;
-        if (t < 0 || t > 1) return;
-        const anchor = { x: a.x + t * dx, y: a.y + t * dy };
-        const gap = distance(anchor);
-        if (gap <= 5 && (!edge || gap < edge.gap)) edge = { a, b, type, anchor, gap };
-      });
-    }
-    if (edge) {
-      const { a, b, type, anchor } = edge;
-      const indices = [a.index, b.index];
-      return show("edge-" + type + a.index, anchor, type === "score" ? "Project scores" : "Planning targets",
-        indices.map(i => labels[i] + " · " + dimensions[keys[i]][type] + "/100"), indices, type);
-    }
-    const label = event.target.closest(".radar-label");
-    const index = label ? keys.indexOf(label.dataset.dimension) : Number(event.target.dataset.axis);
-    if (series[0].points[index]) showPoint(series[0].points[index], "axis");
-    else hide();
+    const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    const turn = Math.atan2(at.y - centre.y, at.x - centre.x) / (2 * Math.PI) + .25;
+    if (Math.hypot(at.x - centre.x, at.y - centre.y) > radius * 1.5) return hide();
+    show((Math.round(turn * axes.length) + axes.length) % axes.length, at);
   };
   svg.addEventListener("pointermove", inspect);
   svg.addEventListener("pointerdown", inspect);
@@ -1528,8 +1458,12 @@ function buildHealthReport(data, container) {
   const comparison = node("div", "health-detail-grid");
   const radar = node("div", "panel portal-chart-panel radar-panel");
   radar.appendChild(node("h3", "", "Project health radar"));
-  radar.appendChild(node("p", "chart-note", "Bold points make up the score. The others add context and don't change it. Hover over a point for details."));
-  radar.appendChild(healthRadar(radarAxes(data)));
+  const axes = radarAxes(data);
+  const above = axes.filter(axis => axis.score > axis.target).length;
+  const below = axes.filter(axis => axis.score < axis.target).length;
+  radar.appendChild(node("p", "chart-note", `Above target in ${above} of ${axes.length} areas and below it in ${below}. `
+    + (axes.length > 3 ? "Bold labels make up the overall score. The others add context." : "")));
+  radar.appendChild(healthRadar(axes));
   const legend = node("div", "radar-legend");
   legend.append(node("span", "radar-legend-actual", "Project score"),
     node("span", "radar-legend-target", "Planning target"));
