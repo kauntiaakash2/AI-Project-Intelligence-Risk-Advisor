@@ -167,7 +167,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The repository suite passed 141 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+The repository suite passed 142 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 
@@ -221,7 +221,7 @@ python -m scripts.validate_documentation --project demo --out outputs/drafts.jso
 python -m scripts.e2e_live --project demo_live --pause 20
 ```
 
-The assistant check scores grounded answers, refusals and keyword-bearing citations. The draft check counts verified matches, field presence and missing evidence. Review the original quotes manually. Milestone 3 and 4 live results remain **TO BE FILLED AFTER LIVE RUN**.
+The assistant check scores grounded answers, refusals and keyword-bearing citations. The draft check counts verified matches, field presence and missing evidence. Review the original quotes manually. See [recorded results](docs/validation_results.md), including checks that have not been run live.
 
 See the [technical reference](docs/TECHNICAL_DOCUMENTATION.md), [project report](docs/PROJECT_REPORT.md), [test plan](docs/TEST_PLAN.md) and [demo walkthrough](docs/DEMO_SCRIPT.md).
 

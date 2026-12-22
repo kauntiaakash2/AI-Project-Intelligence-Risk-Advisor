@@ -1,6 +1,6 @@
-from app.agents.base import BaseAgent, _norm
+from app.agents.base import BaseAgent
 from app.agents.schemas import Blocker, BlockerResult
-from app.agents.task_rows import TaskRow, mentions
+from app.agents.task_rows import TaskRow, is_status_line, mentions, rows_named
 
 
 class BlockerAgent(BaseAgent):
@@ -30,14 +30,37 @@ class BlockerAgent(BaseAgent):
 }"""
 
     def add_rule_findings(self, result: BlockerResult, rows: list[TaskRow]) -> None:
-        # Large task lists tempt the model to list every row. Keep only rows that need attention.
-        routine = [r for r in rows if not (r.blocked or r.unowned or r.overdue(self.today))]
-        result.action_items = [item for item in result.action_items if not any(
-            item.source == r.source and len(item.evidence) >= 8 and _norm(item.evidence) in _norm(r.text)
-            for r in routine)]
+        # Models often copy register entries. Report each task once and name it; keep every real sentence.
+        attention = [r for r in rows if not r.closed and (r.blocked or r.unowned or r.overdue(self.today))]
+        result.action_items = self._one_per_task(result.action_items, "task", rows, attention)
+        result.blockers = self._one_per_task(result.blockers, "description", rows, [r for r in rows if r.blocked])
         found = list(result.blockers)
         result.blockers += [
             Blocker(description=f"{row.name} is marked as blocked in the task list.",
                     affected_work=row.name, owner=row.stated_owner,
                     evidence=row.text, source=row.source, verified=True, origin="rule")
             for row in rows if row.blocked and not mentions(found, row)]
+
+    @staticmethod
+    def _one_per_task(items: list, label: str, rows: list[TaskRow], wanted: list[TaskRow]) -> list:
+        kept, reported = [], set()
+        for item in items:
+            if not is_status_line(item.evidence, rows):
+                kept.append(item)
+                continue
+            stated = " ".join(str(v) for k, v in item.model_dump().items() if k not in ("evidence", "source"))
+            named = rows_named(stated, rows) or rows_named(item.evidence, rows)
+            if not named:
+                kept.append(item)
+                continue
+            new = [row for row in named if row in wanted and row.text not in reported]
+            # A blocked row that is dropped here as unverified is added back from the task list.
+            if not new or (label == "description" and not item.verified):
+                continue
+            reported.update(row.text for row in new)
+            text = getattr(item, label)
+            if not any(row.name.lower() in text.lower() for row in new):
+                names = " and ".join(row.name for row in new)
+                setattr(item, label, names if label == "task" else f"{names}: {text}")
+            kept.append(item)
+        return kept
