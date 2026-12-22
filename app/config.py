@@ -29,8 +29,8 @@ class Settings:
     embedding_model: str = _env("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
     chroma_path: str = _env("CHROMA_PATH", "data/chroma")
     upload_dir: str = _env("UPLOAD_DIR", "data/uploads")
-    chunk_max_words: int = _env_int("CHUNK_MAX_WORDS", 200)
-    chunk_overlap_words: int = _env_int("CHUNK_OVERLAP_WORDS", 30)
+    chunk_max_words: int = _env_int("CHUNK_MAX_WORDS", 120)
+    chunk_overlap_words: int = _env_int("CHUNK_OVERLAP_WORDS", 20)
     max_upload_mb: int = _env_int("MAX_UPLOAD_MB", 20)
     admin_token: str = _env("ADMIN_TOKEN", "")
     insights_agent_pause_seconds: float = field(
@@ -42,6 +42,7 @@ class Settings:
     gemini_api_key: str = _env("GEMINI_API_KEY", "")
     gemini_model: str = _env("GEMINI_MODEL", "gemini-3.7-flash")
     agent_k_per_query: int = _env_int("AGENT_K_PER_QUERY", 3)
+    assistant_k: int = _env_int("ASSISTANT_K", 8)
     agent_max_context_words: int = _env_int("AGENT_MAX_CONTEXT_WORDS", 1200)
     agent_max_batches: int = _env_int("AGENT_MAX_BATCHES", 5)
     openai_api_key: str = _env("OPENAI_API_KEY", "")

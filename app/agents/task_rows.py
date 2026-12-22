@@ -8,11 +8,13 @@ from dataclasses import dataclass
 NAME = ("task", "task name", "title", "name", "summary", "item", "work item", "activity", "issue", "description")
 OWNER = ("owner", "task owner", "owner name", "assignee", "assigned to", "assigned", "responsible", "responsible person")
 STATUS = ("status", "task status", "state", "progress")
-DUE = ("due", "due date", "due by", "deadline", "end date", "target date", "finish date")
+DUE = ("due", "due date", "due by", "deadline", "end date", "target date", "finish date",
+       # The original commitment decides what is overdue, so baseline comes before forecast.
+       "baseline due", "baseline due date", "planned due", "planned due date", "forecast due", "forecast due date")
 FLAG = ("blocked", "is blocked")
 
 _NO_OWNER = {"", "(blank)", "unassigned", "none", "tbd", "n/a", "na", "-", "unknown", "nobody", "no owner"}
-_CLOSED = re.compile(r"^(done|completed?|closed|resolved|cancell?ed|finished)\b", re.I)
+_CLOSED = re.compile(r"^(done|completed?|closed|resolved|cancell?ed|finished|deferred)\b", re.I)
 _BLOCKED = re.compile(r"\b(blocked|stuck|on hold)\b", re.I)
 _NOT_BLOCKED = re.compile(r"\b(not|no longer|never)\s+(blocked|stuck|on hold)\b", re.I)
 _DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y",
@@ -68,7 +70,7 @@ def _cells(line: str) -> dict[str, str]:
     for part in line.split(" | "):
         column, separator, value = part.partition(": ")
         if separator:
-            last = column.strip().lower()
+            last = column.strip().lower().replace("_", " ")
             cells.setdefault(last, value.strip())
         elif last:                                       # the value itself contained " | "
             cells[last] += f" | {part}"

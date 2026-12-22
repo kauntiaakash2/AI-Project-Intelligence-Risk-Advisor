@@ -11,7 +11,7 @@ from app.agents.blocker_agent import BlockerAgent
 from app.agents.health import score_project_health
 from app.agents.risk_agent import RiskAgent
 from app.agents.scope_agent import ScopeAgent
-from app.agents.task_rows import parse_date
+from app.agents.task_rows import parse_date, task_rows
 from app.ingestion.loader import load_document
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
@@ -151,6 +151,25 @@ def test_one_responsibility_per_person_and_no_routine_task_actions(tmp_path):
                                 {"task": "Fix import", "evidence": "Tomas to fix the import.", **note}]}
     kept = BlockerAgent(kb, FakeLLM(json.dumps(actions)), today=TODAY).run().action_items
     assert [a.task for a in kept] == ["Build search", "Fix import"]
+
+
+def test_register_style_columns_and_deferred_rows(tmp_path):
+    kb = index(tmp_path, "register", t_csv=(
+        "Task_ID,Task,Owner,Baseline_Due,Forecast_Due,Status\n"
+        "T-1,Load test,Ana,2020-01-01,2099-01-01,In Progress\n"
+        "T-2,Third site,Ana,2020-01-01,,Deferred\nT-3,Go live,Ana,2099-01-01,,Not Started\n"))
+    rows = task_rows(kb.chunks())
+    assert [r.name for r in rows if r.overdue(TODAY) and not r.closed] == ["Load test"]
+
+
+def test_extra_batches_are_filled_by_relevance(tmp_path):
+    kb = index(tmp_path, "order", a_txt="Unrelated history.", b_txt="Blocked waiting on approval.")
+    agent = BlockerAgent(kb, FakeLLM("{}"), k_per_query=1)
+    asked = []
+    original = kb.retrieve
+    kb.retrieve = lambda q, k=5: asked.append(k) or original(q, k)
+    assert sum(map(len, agent.gather_batches(kb.chunks()))) == 2
+    assert len(kb.chunks()) in asked
 
 
 # ---- 2. health ----

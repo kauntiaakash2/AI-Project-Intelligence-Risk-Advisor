@@ -131,8 +131,9 @@ All values go in `.env` (see `.env.example`).
 | `GROQ_API_KEY`, `GROQ_MODEL` | empty, `openai/gpt-oss-120b` | Groq settings |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | empty, `gemini-3.7-flash` | Gemini settings |
 | `AGENT_K_PER_QUERY` | `3` | Chunks retrieved per search; lower it (for example 2) if you hit free-tier rate limits |
+| `ASSISTANT_K` | `8` | Chunks retrieved for each chat question |
 | `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `sentence-transformers`, `all-MiniLM-L6-v2` | Embeddings; `hash` is for offline tests only |
-| `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `200`, `30` | Chunk size and overlap |
+| `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `120`, `20` | Chunk size and overlap; re-upload documents after changing it |
 | `AGENT_MAX_CONTEXT_WORDS` | `1200` | Word budget for each model call, with at least one chunk when available |
 | `AGENT_MAX_BATCHES` | `5` | Most model calls per agent on large projects; the UI warns when a project needs more |
 | `INSIGHTS_AGENT_PAUSE_SECONDS` | `0` | Delay between refresh agents and between batches of one agent. The sample configuration recommends 20 seconds. |
@@ -166,7 +167,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The repository suite passed 139 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+The repository suite passed 141 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 

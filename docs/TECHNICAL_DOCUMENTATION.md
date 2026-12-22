@@ -74,8 +74,8 @@ Environment variables override local dotenv values. The following runtime defaul
 | EMBEDDING_MODEL | all-MiniLM-L6-v2 | Local semantic model |
 | CHROMA_PATH | data/chroma | Persistent vector store |
 | UPLOAD_DIR | data/uploads | Original files by project |
-| CHUNK_MAX_WORDS | 200 | Paragraph packing budget |
-| CHUNK_OVERLAP_WORDS | 30 | Context carried between text chunks |
+| CHUNK_MAX_WORDS | 120 | Paragraph packing budget |
+| CHUNK_OVERLAP_WORDS | 20 | Context carried between text chunks |
 | MAX_UPLOAD_MB | 20 | Per-file limit |
 | ADMIN_TOKEN | empty | Settings access control |
 | LLM_PROVIDER | groq | Groq or Gemini |
@@ -84,6 +84,7 @@ Environment variables override local dotenv values. The following runtime defaul
 | GEMINI_API_KEY | empty | Optional provider credential |
 | GEMINI_MODEL | gemini-3.7-flash | Selected Gemini model |
 | AGENT_K_PER_QUERY | 3 | Hits per retrieval query |
+| ASSISTANT_K | 8 | Chunks retrieved for each chat question |
 | AGENT_MAX_CONTEXT_WORDS | 1200 | Word budget for each model call |
 | AGENT_MAX_BATCHES | 5 | Most model calls per agent on a large project |
 | INSIGHTS_AGENT_PAUSE_SECONDS | 0 | Template recommends 20 seconds between refresh agents and batches |
