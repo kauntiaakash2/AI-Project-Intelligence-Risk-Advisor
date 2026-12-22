@@ -950,11 +950,10 @@ button.heat[aria-pressed=true] { box-shadow: inset 0 0 0 2px white; }
 .coverage-toast [hidden] { display: none; }
 .coverage-card {
   position: relative;
-  width: 320px;
+  width: 344px;
   max-width: 100%;
   padding: 16px 18px;
   border: 1px solid #ffffff2b;
-  border-left: 3px solid var(--warn-text);
   border-radius: 14px;
   background: #121829;
   box-shadow: 0 18px 44px #000a;
@@ -962,13 +961,14 @@ button.heat[aria-pressed=true] { box-shadow: inset 0 0 0 2px white; }
   font-size: .85rem;
   line-height: 1.45;
 }
-.coverage-card > strong { display: block; padding-right: 28px; }
+.coverage-card > strong { display: flex; align-items: center; gap: 9px; padding-right: 28px; }
+:is(.coverage-card > strong, .coverage-opener)::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #78a6ff; }
 .coverage-card p { margin: 6px 0 0; color: var(--ink-muted); font-size: .8rem; }
 .coverage-line { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-top: 10px; font-size: .8rem; }
-.coverage-line i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--warn-text) var(--read), #ffffff1f 0); }
+.coverage-line i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #78a6ff var(--read), #ffffff1f 0); }
 .coverage-close { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 1.2rem; cursor: pointer; }
 .coverage-close:hover { background: #ffffff1a; }
-.coverage-opener { min-height: 38px; padding: 0 14px; border: 1px solid #ffffff2b; border-radius: 99px; background: #121829; color: var(--warn-text); font: 500 .8rem var(--font-sans); cursor: pointer; }
+.coverage-opener { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border: 1px solid #ffffff2b; border-radius: 99px; background: #121829; color: var(--ink-secondary); font: 500 .8rem var(--font-sans); cursor: pointer; }
 .coverage-opener:hover { border-color: #ffffff70; }
 :is(.coverage-close, .coverage-opener):focus-visible { outline: 2px solid white; outline-offset: 1px; }
 @media (max-width: 480px) { .coverage-toast { left: 16px; bottom: 16px; } }

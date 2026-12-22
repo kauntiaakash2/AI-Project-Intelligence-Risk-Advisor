@@ -304,15 +304,20 @@ function renderDocumentDetails(container, documents) {
 }
 
 // Large projects can exceed the reading limit. Say so instead of implying a full review.
+let coverageEvents;
+
 /* A corner pop-up for partly read documents. It closes to a small button, so the warning stays available. */
 function showCoverage(results) {
   document.querySelector(".coverage-toast")?.remove();
+  coverageEvents?.abort();
+  coverageEvents = new AbortController();
+  const { signal } = coverageEvents;
   const partial = results.filter(([, result]) => result?.coverage?.partial);
   if (!partial.length) return;
   const key = `coverage-seen:${partial.map(([label, { coverage }]) => `${label} ${coverage.chunks_used}/${coverage.chunks_total}`).join()}`;
   const toast = node("aside", "coverage-toast");
   toast.setAttribute("aria-label", "Reading coverage");
-  const opener = node("button", "coverage-opener", "Partly read");
+  const opener = node("button", "coverage-opener", "Partial results");
   opener.type = "button";
   const card = node("div", "coverage-card");
   card.setAttribute("role", "status");
@@ -339,10 +344,20 @@ function showCoverage(results) {
     opener.hidden = open;
     if (!open) sessionStorage.setItem(key, "1");
   };
-  const closeLater = () => { clearTimeout(timer); timer = setTimeout(() => setOpen(false), 12000); };
+  const closeLater = () => { clearTimeout(timer); timer = setTimeout(() => setOpen(false), 2000); };
   close.addEventListener("click", () => { setOpen(false); opener.focus(); });
   opener.addEventListener("click", () => { setOpen(true); close.focus(); });
-  card.addEventListener("keydown", event => { if (event.key === "Escape") close.click(); });
+  document.addEventListener("pointerdown", event => {
+    if (!card.hidden && !toast.contains(event.target)) setOpen(false);
+  }, { signal, capture: true });
+  // Any key closes it, except those needed to move to its button and press it.
+  document.addEventListener("keydown", event => {
+    const inside = card.contains(document.activeElement);
+    if (card.hidden || ["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)
+        || (inside && ["Enter", " "].includes(event.key))) return;
+    setOpen(false);
+    if (inside) opener.focus();
+  }, { signal });
   toast.append(card, opener);
   document.body.appendChild(toast);
   const seen = sessionStorage.getItem(key);
