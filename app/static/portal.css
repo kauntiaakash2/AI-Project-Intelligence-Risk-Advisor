@@ -259,7 +259,6 @@
     .radar-legend,
     .weighted-points,
     .dimension-head small,
-    .penalty-line small,
     .health-evidence p,
     .health-evidence li,
     .health-evidence blockquote
@@ -273,7 +272,6 @@
   :is(
     .scope-line,
     .dimension-row,
-    .penalty-line,
     .finding-row,
     .score-key-row,
     .health-evidence details,
@@ -307,30 +305,12 @@
 }
 
 /* Workspace */
-.dropzone {
-  background: #ffffff05;
-  border-color: #769cff80;
-}
-.dropzone:is(:hover, .is-dragover) {
-  border-color: #b8d2ff;
-  background-color: #1c2b54;
-}
-.dropzone-symbol {
-  background: #ffffff10;
-  color: white;
-}
 .llm-field input,
-.llm-field select,
-.health-controls select {
+.llm-field select {
   background: #0a0e1c;
   border-color: #ffffff30;
   color: var(--ink-primary);
   min-height: 44px;
-}
-.health-controls select {
-  font-size: 0.92rem;
-  min-width: 0;
-  width: 100%;
 }
 .health-controls > div {
   min-width: 0;
@@ -483,27 +463,6 @@
 }
 .verified-field {
   color: var(--ok-text);
-}
-.radar-label,
-.radar-scale {
-  fill: #dbe4fa;
-}
-.radar-grid,
-.radar-axis {
-  stroke: #ffffff24;
-}
-.radar-target {
-  stroke: #b4bad1;
-}
-.radar-actual,
-.radar-point {
-  stroke: #48dfb7;
-}
-.radar-legend-actual::before {
-  border-color: #48dfb7;
-}
-.radar-legend .radar-legend-target::before {
-  border-color: #b4bad1;
 }
 
 @media (min-width: 901px) {
@@ -710,9 +669,6 @@
   display: flex;
   flex-direction: column;
 }
-.upload-panel .dropzone {
-  flex: 1;
-}
 .agent-card p {
   min-height: 3em;
 }
@@ -782,7 +738,7 @@
   color: #ccd6ee;
 }
 .is-inspecting .chart-header > :is(h3, .chart-note) { visibility: hidden; }
-.findings-tile, .work-column, .radar-region { cursor: help; }
+.findings-tile, .work-column { cursor: help; }
 .findings-tile:focus-visible, .work-column:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .is-inspecting :is(.findings-tile, .work-column):not(.is-selected),
 .is-inspecting .findings-legend { opacity: .32; }
@@ -796,38 +752,6 @@
   filter: brightness(1.25);
   box-shadow: 0 0 20px #82bfff99;
 }
-.radar-region { fill: transparent; pointer-events: all; }
-.radar-label.is-selected { fill: #72ffda; }
-.radar-target-point { fill: #171e32; stroke: #b4bad1; stroke-width: 2; }
-.radar-point, .radar-target-point { cursor: help; }
-.radar-target-point.is-selected { stroke: white; r: 5px; }
-.radar-point.is-selected { fill: #48dfb7; stroke: white; r: 7px; filter: drop-shadow(0 0 5px #48dfb7); }
-.radar-tooltip[hidden] { display: none; }
-.radar-interactive .radar-tooltip {
-  position: absolute;
-  z-index: 2;
-  pointer-events: none;
-  width: max-content;
-  max-width: 100%;
-  grid-template-columns: 1fr;
-  margin: 0;
-  padding: 10px 14px;
-  color: #e3ebff;
-  background: #111a30;
-  border: 1px solid #425270;
-  box-shadow: 0 6px 20px #0006;
-}
-.radar-tooltip strong { color: white; }
-.radar-tooltip::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: clamp(10px, var(--tip-x), calc(100% - 10px));
-  transform: translateX(-50%);
-  border: 6px solid transparent;
-  border-top-color: #425270;
-}
-.radar-tooltip.is-below::after { top: auto; bottom: 100%; transform: translateX(-50%) rotate(180deg); }
 @media (prefers-reduced-motion: no-preference) {
   .findings-tile, .work-column, .findings-legend, .dashboard-board + .dashboard-grid {
     transition: opacity .18s ease, transform .18s ease, box-shadow .18s ease;
@@ -890,8 +814,151 @@
 .health-board .portal-metric:has(.metric-gauge) > :is(span, strong, small) {
   max-width: calc(100% - min(31cqi, 68px) - 8px);
 }
+
+/* Score breakdown: hovering a row or arc shows its calculation in a space kept free for it. */
+.score-donut { position: relative; }
+.score-donut svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.score-donut strong { pointer-events: none; z-index: 1; }
+.score-arc { fill: none; stroke: var(--series, var(--remaining)); stroke-width: 15.5; pointer-events: stroke; cursor: help; }
+.score-arc.is-selected { filter: brightness(1.3); }
+.score-key-row { cursor: help; padding-inline: 8px; }
+.score-key-row.is-selected { background: #ffffff12; }
+.score-detail {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-height: 10.2rem;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #ffffff08;
+  color: var(--ink-secondary);
+  font-size: .84rem;
+  line-height: 1.45;
+}
+.score-detail strong { color: var(--ink-primary); }
+.supporting-measures { margin-top: 22px; }
+.supporting-measures h4 { margin: 0 0 4px; font-size: .95rem; }
+.supporting-measures .scope-line small { display: block; color: var(--ink-muted); }
+.health-evidence details { padding: 0; }
+.health-evidence summary { padding: 15px 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .finding-row[open] > :not(summary), .source-file[open] > :not(summary), .health-evidence details[open] > :not(summary) {
+    animation: disclosure-in .2s ease-out;
+  }
+  @keyframes disclosure-in { from { opacity: 0; transform: translateY(-6px); } }
+}
+
+/* Health radar. Look adapted from SevenUI (MIT), see healthRadar in portal.js. */
+.radar-panel { --actual: #1fae86; --planned: #7088f0; }
+.health-board .radar-panel { display: flex; flex-direction: column; }
+.health-board .health-card-content:has(> .radar-panel) { align-items: stretch; }
+.radar-interactive { position: relative; width: min(100%, 560px); margin: auto; }
+.radar-svg { display: block; width: 100%; height: auto; cursor: help; }
+.radar-grid { fill: none; stroke: #ffffff1f; }
+.radar-target { fill: var(--planned); fill-opacity: .15; stroke: var(--planned); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.radar-actual { fill: var(--actual); fill-opacity: .3; stroke: var(--actual); stroke-width: 2; stroke-linejoin: round; }
+.radar-point { fill: var(--actual); }
+.radar-point.is-selected { r: 5px; stroke: white; stroke-width: 1.5; }
+.radar-label { fill: var(--ink-muted); font: 400 11px var(--font-sans); }
+.radar-label.is-scored { fill: var(--ink-primary); font-weight: 600; }
+.radar-label.is-selected { fill: white; }
+.radar-label:focus-visible { outline: 2px solid var(--actual); outline-offset: 3px; }
+@media (max-width: 480px) { .radar-label { font-size: 14px; } .score-detail { min-height: 12.6rem; } }
+.radar-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  min-width: 170px;
+  max-width: min(100%, 230px);
+  padding: 9px 12px;
+  pointer-events: none;
+  color: var(--ink-primary);
+  background: #0c1120;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px #0008;
+  font-size: .8rem;
+  line-height: 1.35;
+}
+.radar-tooltip[hidden] { display: none; }
+.radar-tooltip-row { display: flex; justify-content: space-between; gap: 14px; padding-left: 9px; border-left: 4px solid var(--actual); }
+.radar-tooltip-row.is-target { border-color: var(--planned); }
+.radar-tooltip-row strong { font-variant-numeric: tabular-nums; }
+.radar-tooltip :is(span, small) { color: var(--ink-muted); }
+.radar-legend { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: .8rem; }
+.radar-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.radar-legend span::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--actual); }
+.radar-legend .radar-legend-target::before { background: var(--planned); }
 .health-board .magic-bento__cell:has(.radar-tooltip:not([hidden])) { z-index: 1; }
 .health-board .magic-bento__card:has(.radar-tooltip:not([hidden])) { overflow: visible; }
+
+/* Work heat map. Look adapted from SevenUI (MIT), see workHeatmap in portal.js. */
+.heatmap-panel { --heat: #4f7cff; }
+.heatmap-switch { display: inline-flex; justify-self: start; width: max-content; gap: 4px; padding: 4px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 10px; }
+.heatmap-switch button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); font: 500 .84rem var(--font-sans); cursor: pointer; }
+.heatmap-switch button[aria-pressed=true] { background: #ffffff1f; color: white; }
+.heatmap-scroll { overflow-x: auto; }
+.heatmap { width: 100%; min-width: 440px; table-layout: fixed; border-collapse: collapse; font-size: .84rem; }
+.heatmap th { padding: 6px 8px 6px 0; text-align: left; font-weight: 500; color: var(--ink-primary); overflow-wrap: anywhere; }
+.heatmap thead th { font-size: .77rem; color: var(--ink-muted); }
+.heatmap thead th:not(:first-child) { text-align: center; padding-inline: 2px; }
+.heatmap th:first-child { position: sticky; left: 0; width: 24%; background: #10131d; }
+.heatmap td { padding: 2px; }
+.heatmap tfoot :is(th, td) { border-top: 1px solid var(--border); padding-top: 6px; }
+.heat { display: flex; align-items: center; justify-content: center; width: 100%; height: 36px; padding: 0; border: 0; border-radius: 6px; background: none; color: white; font: 600 .82rem var(--font-sans); font-variant-numeric: tabular-nums; }
+span.heat { color: var(--ink-muted); font-weight: 400; }
+.heat-1 { background: color-mix(in srgb, var(--heat) 18%, transparent); }
+.heat-2 { background: color-mix(in srgb, var(--heat) 36%, transparent); }
+.heat-3 { background: color-mix(in srgb, var(--heat) 56%, transparent); }
+.heat-4 { background: color-mix(in srgb, var(--heat) 82%, transparent); }
+span.heat-0 { background: #ffffff08; }
+button.heat { cursor: pointer; }
+button.heat:hover { box-shadow: inset 0 0 0 1px #ffffff80; }
+button.heat[aria-pressed=true] { box-shadow: inset 0 0 0 2px white; }
+:is(button.heat, .heatmap-switch button):focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.heatmap-legend { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 12px; color: var(--ink-muted); font-size: .77rem; }
+.heatmap-legend i { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; }
+.heatmap-detail h4 { margin: 14px 0 4px; font-size: .95rem; }
+.heatmap-tasks { max-height: 340px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.heatmap-tasks li { padding: 9px 0; border-top: 1px solid var(--border); }
+.heatmap-tasks :is(strong, small) { display: block; font-size: .85rem; }
+.heatmap-tasks small { color: var(--ink-muted); }
+
+/* Reading coverage pop-up. The chat button owns the right corner, so this uses the left. */
+.coverage-toast { position: fixed; left: 24px; bottom: 24px; z-index: 40; max-width: calc(100vw - 32px); }
+.coverage-toast [hidden] { display: none; }
+.coverage-card {
+  position: relative;
+  width: 344px;
+  max-width: 100%;
+  padding: 16px 18px;
+  border: 1px solid #ffffff2b;
+  border-radius: 14px;
+  background: #121829;
+  box-shadow: 0 18px 44px #000a;
+  color: var(--ink-primary);
+  font-size: .85rem;
+  line-height: 1.45;
+}
+.coverage-card > strong { display: flex; align-items: center; gap: 9px; padding-right: 28px; }
+:is(.coverage-card > strong, .coverage-opener)::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #78a6ff; }
+.coverage-card p { margin: 6px 0 0; color: var(--ink-muted); font-size: .8rem; }
+.coverage-line { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-top: 10px; font-size: .8rem; }
+.coverage-line i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #78a6ff var(--read), #ffffff1f 0); }
+.coverage-close { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 1.2rem; cursor: pointer; }
+.coverage-close:hover { background: #ffffff1a; }
+.coverage-opener { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.coverage-opener::before { width: 11px; height: 11px; box-shadow: 0 0 0 4px #78a6ff33, 0 0 14px #78a6ff80; }
+.coverage-opener:hover::before { box-shadow: 0 0 0 7px #78a6ff40, 0 0 16px #78a6ff; }
+:is(.coverage-close, .coverage-opener):focus-visible { outline: 2px solid white; outline-offset: 1px; }
+@media (max-width: 480px) { .coverage-toast { left: 16px; bottom: 16px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .coverage-card { animation: coverage-in .25s ease-out; }
+  @keyframes coverage-in { from { opacity: 0; transform: translateY(12px); } }
+}
 
 /* Prevent an in-flight anchor animation from overshooting when documents load. */
 html:has(#model-settings:target) { scroll-behavior: auto; }

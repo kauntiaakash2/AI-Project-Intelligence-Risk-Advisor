@@ -62,7 +62,7 @@ uvicorn app.main:app --reload
 
 - Web UI: http://127.0.0.1:8000/ introduces dedicated Workspace, Agents, Document Generation, Health and Dashboard pages. Workspace contains project selection, uploads, indexed files and model settings. The selected project ID and current session results carry across pages.
 - Project chat: the bottom-right chat bubble is available on the landing and workflow pages. It keeps each project's conversation in the browser session, displays checked source quotes, and offers suggested questions. Click outside the panel or press Escape to close it.
-- Agents: run an individual agent to refresh its results. Run all reuses available results, saves each completed agent, and resumes missing agents after a failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
+- Agents: run an individual agent to refresh its results. A repeated run on unchanged documents reuses model replies from the same day until the server restarts, so a run that hit a limit continues where it stopped. Run all reuses available results, saves each completed agent, and resumes missing agents after a failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
 - Document Generation: review generated user stories, risk-register entries and action items, then download each document as Markdown.
 - API docs: http://127.0.0.1:8000/docs
 
@@ -135,7 +135,7 @@ All values go in `.env` (see `.env.example`).
 | `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `sentence-transformers`, `all-MiniLM-L6-v2` | Embeddings; `hash` is for offline tests only |
 | `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `120`, `20` | Chunk size and overlap; re-upload documents after changing it |
 | `AGENT_MAX_CONTEXT_WORDS` | `1200` | Word budget for each model call, with at least one chunk when available |
-| `AGENT_MAX_BATCHES` | `5` | Most model calls per agent on large projects; the UI warns when a project needs more |
+| `AGENT_MAX_BATCHES` | `5` | Most model calls per agent on large projects; a blue corner dot appears when a project needs more |
 | `INSIGHTS_AGENT_PAUSE_SECONDS` | `0` | Delay between refresh agents and between batches of one agent. The sample configuration recommends 20 seconds. |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 | `CHROMA_PATH`, `UPLOAD_DIR` | `data/chroma`, `data/uploads` | Where data is stored |
@@ -167,7 +167,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The repository suite passed 143 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+The repository suite passed 157 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 
@@ -183,9 +183,9 @@ curl -X POST http://127.0.0.1:8000/projects/demo/ask \
   -d '{"question":"What are our biggest risks?","history":[]}'
 ```
 
-The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. It counts only findings whose evidence quote was verified. A project has no score when any dimension lacks usable evidence, for example when an agent returned only unverified findings. Each result states its confidence. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
+The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. Timeline and blockers combine the task list (70 points) with other verified findings (30 points). It counts only findings whose evidence quote was verified. A project has no score when any dimension lacks usable evidence, for example when an agent returned only unverified findings. Each result states its confidence. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
 
-The web dashboard also shows a weighted score for a selected industry profile (general, software, education, healthcare, finance or commerce). Automatic selection uses verified document findings; the profile can be chosen manually. A radar graph compares the three dimensions with their profile targets; hover over a node or focus it with the keyboard to see the score, target and difference. Other views show weighted score contributions, scope evidence coverage, point deductions, dimension gaps, verified risk mix, and the findings behind the calculation. Targets are **internal planning thresholds**, not measured industry peer averages. Use `POST /projects/{project_id}/health-score?industry=software` to select a profile through the API.
+The Health page shows how each dimension was calculated and compares it with one planning target of 75. Its radar adds up to five supporting measures: planned dates, due work closed, finished on time, task ownership and evidence quality. The first four come from the task list, so they appear only when one is uploaded. When a task list is uploaded, a heat map also counts open, blocked, overdue, soon-due and unowned tasks by workstream or owner. Supporting measures **do not change the score**, and the target is an internal planning threshold, not an industry average.
 
 Provider errors explain invalid API keys, repeated JSON validation failures and daily token limits. Daily token limits stop immediately rather than retrying; continuing requires available provider quota. Health calculation runs the analysis agents and also consumes model quota.
 

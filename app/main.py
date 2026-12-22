@@ -1,7 +1,9 @@
 """FastAPI service. Run: uvicorn app.main:app --reload   (docs at /docs)"""
 from __future__ import annotations
 
+import datetime as dt
 import secrets
+import threading
 import uuid
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -14,9 +16,10 @@ from app.config import SUPPORTED_EXTENSIONS, get_llm_status, get_settings, updat
 from app.agents.llm import AgentError, LLMConfigError, get_llm
 from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
-from app.agents.health import score_project_health
+from app.agents.health import open_tasks, score_project_health, supporting_measures
 from app.agents.runner import run_agents
 from app.agents.schemas import DocumentationResult, ScopeResult
+from app.agents.task_rows import task_rows
 from app.insights import dashboard, save_analysis
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
@@ -141,7 +144,25 @@ def project_dashboard(project_id: ProjectId):
     return dashboard(KnowledgeBase(project_id))
 
 
+_running: set[str] = set()
+_running_lock = threading.Lock()
+
+
 def _full_analysis(kb, llm, *, refresh=False, documents=None):
+    """One full analysis per project at a time: two would compete for the same provider limit."""
+    with _running_lock:
+        if kb.project_id in _running:
+            raise HTTPException(409, "An analysis is already running for this project. It continues when you "
+                                     "leave the page. Wait for it to finish, then open the Dashboard.")
+        _running.add(kb.project_id)
+    try:
+        return _analyse_and_save(kb, llm, refresh=refresh, documents=documents)
+    finally:
+        with _running_lock:
+            _running.discard(kb.project_id)
+
+
+def _analyse_and_save(kb, llm, *, refresh, documents):
     if documents is None:
         documents = kb.documents()
     if refresh and not documents:
@@ -149,7 +170,7 @@ def _full_analysis(kb, llm, *, refresh=False, documents=None):
     options = {"pause": get_settings().insights_agent_pause_seconds} if refresh else {}
     analysis = run_agents(kb, llm, **options)
     if documents:
-        save_analysis(kb.project_id, documents, analysis, llm)
+        save_analysis(kb.project_id, documents, analysis, llm, task_rows(kb.chunks()))
     return analysis
 
 
@@ -195,15 +216,15 @@ def generate_documentation(project_id: ProjectId):
 
 
 @app.post("/projects/{project_id}/health-score")
-def project_health_score(project_id: ProjectId, industry: str = "auto"):
+def project_health_score(project_id: ProjectId):
     kb = KnowledgeBase(project_id)
-    if industry not in {"auto", "general", "software", "education", "healthcare", "finance", "commerce"}:
-        raise HTTPException(400, f"Unknown industry '{industry}'.")
     documents = kb.documents()
+    rows, today = task_rows(kb.chunks()), dt.date.today()
     try:
         # Keep the document breakdown and the score tied to the same analysis.
         analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
-        return {**score_project_health(analysis, industry=industry),
+        return {**score_project_health(analysis, rows, today),
+                "measures": supporting_measures(analysis, rows, today), "open_tasks": open_tasks(rows, today),
                 "documents": documents, "analysis": analysis}
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))

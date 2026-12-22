@@ -10,7 +10,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.agents.llm import AgentError, LLMClient
+from app.agents.llm import AgentError, LLMClient, ReplyCache
 from app.agents.schemas import AgentResult, Coverage, EvidenceItem
 from app.agents.task_rows import TaskRow, task_rows
 from app.config import get_settings
@@ -40,6 +40,19 @@ def _norm(s: str) -> str:
 def clean_source(source: str) -> str:
     """Models sometimes copy the whole context header: 'notes.txt (chunk 0)'."""
     return re.sub(r"^#+\s*|\s*\(chunk \d+\)\s*$", "", source.strip())
+
+
+def quotes_row(evidence: str, text: str) -> bool:
+    """True if the quote is whole cells of one task-list row, in order, with other cells left out."""
+    cells = [cell for part in re.split(r"\[?(?:\.{3}|\u2026)\]?", evidence)
+             for cell in map(_norm, part.split(" | ")) if cell.strip(" |")]
+    if len(cells) < 2:
+        return False
+    for line in text.splitlines():
+        row = iter(_norm(cell) for cell in line.split(" | "))
+        if all(any(cell.strip(" |") == value for value in row) for cell in cells):
+            return True
+    return False
 
 
 def _parse_json(raw: str) -> dict:
@@ -151,7 +164,8 @@ class BaseAgent:
                     item.origin = "model"
                     item.verified = len(ev) >= 8 and any(
                         item.source == filename and ev in text for filename, text in sources
-                    )
+                    ) or any(item.source == h["metadata"]["filename"] and quotes_row(item.evidence, h["text"])
+                             for h in hits if h["metadata"].get("source_type") == "csv")
 
     # ---- merging ----
     @staticmethod
@@ -187,13 +201,22 @@ class BaseAgent:
         """Hook: add findings that code can read directly from task-list rows."""
 
     # ---- main entry ----
+    used_saved_reply = False
+
     def _run_batch(self, hits: list[dict]) -> AgentResult:
         prompt = self.build_prompt(self.format_context(hits))
         error_note = ""
+        cache = getattr(self.llm, "cache", None)
+        cache = cache if isinstance(cache, ReplyCache) else None
+        key = (getattr(self.llm, "model", ""), self.name, prompt)
+        saved = cache.get(key) if cache is not None else None
         for attempt in range(2):                       # one retry on bad JSON / schema mismatch
-            raw = self.llm.generate(GROUNDING_RULES, prompt + error_note)
+            raw = saved or self.llm.generate(GROUNDING_RULES, prompt + error_note)
             try:
                 result = self.result_model.model_validate(_parse_json(raw))
+                if cache is not None and saved is None:
+                    cache.add(key, raw)
+                self.used_saved_reply = saved is not None
                 break
             except (ValueError, ValidationError) as exc:
                 error_note = (f"\n\nYour previous reply was invalid ({str(exc)[:300]}). "
@@ -212,7 +235,7 @@ class BaseAgent:
         results = []
         for batch in batches:
             pause = get_settings().insights_agent_pause_seconds
-            if results and pause > 0:
+            if results and pause > 0 and not self.used_saved_reply:
                 time.sleep(pause)
             results.append(self._run_batch(batch))
         result = self._merge(results)

@@ -1,0 +1,22 @@
+/* Tailwind utilities for the upload box only. The #fileUpload scope keeps them and the portal's styles apart. */
+@import "tailwindcss/theme.css" theme(inline);
+@theme inline { --font-sans: inherit; }
+@custom-variant dark (&:where(.dark, .dark *));
+@source "./FileUpload.jsx";
+@source "./workspace.jsx";
+
+#fileUpload {
+  display: flex;
+  flex: 1;
+}
+/* The part of Tailwind's reset that the component relies on. */
+#fileUpload * {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0 solid;
+}
+#fileUpload svg { display: block; }
+#fileUpload {
+  @tailwind utilities source(none);
+}
