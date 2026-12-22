@@ -109,7 +109,7 @@ function htmlForPage() {
       <div id="dashboardResults"></div>`,
     workspace: `
       <section class="portal-intro"><span class="section-index">02 / WORKSPACE</span><h1>North Star</h1><p>Add meeting notes, progress updates and project files. Each upload becomes searchable automatically.</p></section>
-      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE KNOWLEDGE BASE</span><h2>Bring your documents together.</h2></div><p>PDF, DOCX, CSV, TXT and Markdown · up to 20 MB each.</p></div><div class="workspace-grid"><div class="panel upload-panel"><div class="panel-header"><div><h3>Upload project files</h3><p>Every file is indexed in North Star.</p></div></div><div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Upload project documents"><input id="fileInput" type="file" accept=".pdf,.docx,.csv,.txt,.md" multiple hidden><div class="dropzone-symbol" aria-hidden="true">＋</div><strong>Drop project files here</strong><span>or choose them from your device</span><button id="browseFilesBtn" type="button" class="btn btn-dark btn-sm">Choose files</button></div><ul id="uploadStatusList" class="upload-log" aria-live="polite"></ul></div><div class="panel documents-panel"><div class="panel-header"><div><h3>Indexed knowledge</h3><p>Ready for analysis, health and conversation.</p></div><button id="refreshDocsBtn" type="button" class="text-button">Refresh ↗</button></div><div class="doc-count-line"><span id="docCountBadge">0</span><span>documents in this project</span></div><div id="documentsContainer" aria-live="polite"></div></div></div></section>
+      <section class="portal-section"><div class="section-heading"><div><span class="section-index">THE KNOWLEDGE BASE</span><h2>Bring your documents together.</h2></div><p>PDF, DOCX, CSV, TXT and Markdown · up to 20 MB each.</p></div><div class="workspace-grid"><div class="panel upload-panel"><div class="panel-header"><div><h3>Upload project files</h3><p>Every file is indexed in North Star.</p></div></div><div id="fileUpload"></div><ul id="uploadStatusList" class="upload-log" aria-live="polite"></ul></div><div class="panel documents-panel"><div class="panel-header"><div><h3>Indexed knowledge</h3><p>Ready for analysis, health and conversation.</p></div><button id="refreshDocsBtn" type="button" class="text-button">Refresh ↗</button></div><div class="doc-count-line"><span id="docCountBadge">0</span><span>documents in this project</span></div><div id="documentsContainer" aria-live="polite"></div></div></div></section>
       <section id="model-settings" class="portal-section panel settings-section"><div class="panel-header"><div><h2>Model settings</h2><p>Choose the provider and model used by the agents.</p></div><span id="settingsKeyStatus" class="status-pill status-idle">Checking...</span></div><form id="settingsForm" class="llm-form"><div class="llm-form-grid"><div class="llm-field"><label for="settingsProvider">Provider</label><select id="settingsProvider"><option value="groq">Groq</option><option value="gemini">Gemini</option></select></div><div class="llm-field"><label for="settingsModel">Model</label><input id="settingsModel" type="text" list="settingsModelOptions" required><datalist id="settingsModelOptions"></datalist></div><div class="llm-field llm-field-wide"><label for="settingsApiKey">API key</label><div class="llm-key-input-row"><input id="settingsApiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the existing key"><button id="toggleKeyVisibilityBtn" type="button" class="btn btn-outline btn-sm">Show</button></div></div></div><p id="settingsStorage" class="llm-storage-hint"></p><div class="llm-form-actions"><button type="submit" class="btn btn-dark btn-sm">Save model settings</button><span id="settingsStatus" class="status-inline" aria-live="polite"></span></div></form></section>
       <div class="portal-next"><span>FILES READY?</span><a class="btn btn-dark" href="agents.html">Meet the analysis agents ↗</a></div>`,
     agents: `
@@ -438,21 +438,9 @@ function renderAgentFindings(container, analysis) {
 }
 
 function initWorkspace() {
-  const fileInput = document.getElementById("fileInput");
-  const dropZone = document.getElementById("dropZone");
-  document.getElementById("browseFilesBtn").addEventListener("click", (event) => {
-    event.stopPropagation(); fileInput.click();
+  window.mountFileUpload(document.getElementById("fileUpload"), {
+    accept: ".pdf,.docx,.csv,.txt,.md", onChange: uploadFiles,
   });
-  dropZone.addEventListener("click", () => fileInput.click());
-  dropZone.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); fileInput.click(); }
-  });
-  dropZone.addEventListener("dragover", (event) => { event.preventDefault(); dropZone.classList.add("is-dragover"); });
-  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("is-dragover"));
-  dropZone.addEventListener("drop", (event) => {
-    event.preventDefault(); dropZone.classList.remove("is-dragover"); uploadFiles(event.dataTransfer.files);
-  });
-  fileInput.addEventListener("change", () => uploadFiles(fileInput.files));
   document.getElementById("refreshDocsBtn").addEventListener("click", loadDocuments);
   initModelSettings();
   loadDocuments().then(() => {
@@ -627,7 +615,6 @@ async function uploadFiles(fileList) {
       clearProjectResults();
     } catch (error) { entry.classList.add("is-error"); entry.textContent = `${file.name}: ${error.message}`; }
   }
-  document.getElementById("fileInput").value = "";
   loadDocuments();
 }
 
