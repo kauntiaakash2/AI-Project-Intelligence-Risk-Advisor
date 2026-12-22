@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 
 import pytest
@@ -5,7 +6,8 @@ from fastapi.testclient import TestClient
 
 from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
-from app.agents.health import score_project_health
+from app.agents.health import score_project_health, supporting_measures
+from app.agents.task_rows import TaskRow
 from app.main import app
 from app.rag.pipeline import KnowledgeBase
 
@@ -63,28 +65,16 @@ def test_health_score_uses_only_verified_findings_and_explains_formula():
     assert score_project_health({})["score"] is None
 
 
-def test_health_score_uses_document_evidence_for_industry_rubric():
-    scope_item = {"verified": True, "evidence": "Students use the campus portal.",
-                  "source": "proposal.pdf"}
-    analysis = {
-        "scope": {field: [scope_item] for field in
-                  ("goals", "milestones", "deliverables", "responsibilities")},
-        "risks": {"risks": [{"verified": True, "severity": level} for level in
-                            ("high", "low", "low")]},
-        "blockers": {"blockers": [{"verified": True}] * 2,
-                     "pending_decisions": [{"verified": True}]},
-    }
-
-    education = score_project_health(analysis)
-    software = score_project_health(analysis, industry="software")
-
-    assert education["industry"] == "education"
-    assert education["industry_evidence"][0]["source"] == "proposal.pdf"
-    assert education["score"] == 67
-    assert education["industry_score"] == 70
-    assert software["industry_score"] == 66
-    assert education["dimensions"]["scope_clarity"]["weight"] == 0.40
-    assert "not measured industry peers" in education["comparison_note"]
+def test_supporting_measures_come_from_the_task_list_and_quotes():
+    rows = [TaskRow("t.csv", "", "a", "Ana", "2026-01-01", False, True),
+            TaskRow("t.csv", "", "b", "", "2026-01-02", True, False),
+            TaskRow("t.csv", "", "c", "Bo", None, False, False)]
+    analysis = {"scope": {"goals": [{"verified": True}, {"verified": False}]}}
+    found = {m["key"]: (m["count"], m["total"], m["score"])
+             for m in supporting_measures(analysis, rows, dt.date(2026, 2, 1))}
+    assert found == {"planned_dates": (1, 2, 50), "due_work_closed": (1, 2, 50), "unblocked_work": (1, 2, 50),
+                     "task_ownership": (1, 2, 50), "evidence_quality": (1, 2, 50)}
+    assert supporting_measures({}, [], dt.date(2026, 2, 1)) == []
 
 
 def test_assistant_checks_citation_filename_and_quote():
@@ -158,8 +148,8 @@ def test_milestone3_api_routes_are_offline(tmp_path, monkeypatch):
     assert health.status_code == 200 and health.json()["score"] == 75
     assert health.json()["documents"][0]["filename"] == "proposal.txt"
     assert health.json()["analysis"]["scope"]["goals"] == [{"verified": True}]
-    assert client.post("/projects/m3/health-score?industry=education").json()["industry"] == "education"
-    assert client.post("/projects/m3/health-score?industry=unknown").status_code == 400
+    assert health.json()["target"] == 75 and "industry" not in health.json()
+    assert [m["key"] for m in health.json()["measures"]] == ["evidence_quality"]
     answer = client.post("/projects/m3/ask", json={"question": QUOTE})
     assert answer.status_code == 200 and answer.json()["grounded"]
     assert client.post("/projects/m3/ask", json={"question": ""}).status_code == 422

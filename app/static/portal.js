@@ -151,8 +151,8 @@ function htmlForPage() {
         ${actionButton("risk_register", "Download risk register", "download")}
         ${actionButton("action_items", "Download action items", "download")}</div><div id="generatedDocsResults" class="portal-results"></div></section>`,
     health: `
-      <section class="portal-intro"><span class="section-index">05 / PROJECT HEALTH</span><h1>Project health</h1><p>Compare Scope Clarity, Timeline Health and Blocker Health with a planning profile, then inspect the evidence behind every number.</p></section>
-      <section class="portal-section"><div class="health-controls"><div><label for="industrySelect">Industry profile</label><select id="industrySelect"><option value="auto">Detect from project evidence</option><option value="general">General project</option><option value="software">Software product</option><option value="education">Education</option><option value="healthcare">Healthcare</option><option value="finance">Financial services</option><option value="commerce">Commerce</option></select></div>${actionButton("scoreHealthBtn", "Calculate project health", "health")}</div><div id="scoreHealthStatus" class="status-inline" aria-live="polite"></div><div id="scoreHealthResults" class="health-results"></div></section>`,
+      <section class="portal-intro"><span class="section-index">05 / PROJECT HEALTH</span><h1>Project health</h1><p>Compare Scope Clarity, Timeline Health and Blocker Health with the planning target, then inspect the evidence behind every number.</p></section>
+      <section class="portal-section"><div class="health-controls">${actionButton("scoreHealthBtn", "Calculate project health", "health")}</div><div id="scoreHealthStatus" class="status-inline" aria-live="polite"></div><div id="scoreHealthResults" class="health-results"></div></section>`,
   };
   return page[pageName] || "";
 }
@@ -997,21 +997,34 @@ function initConversation() {
   });
 }
 
-function healthRadar(dimensions) {
+/* The three scored dimensions, with related supporting measures beside them. */
+const radarOrder = ["scope_clarity", "planned_dates", "timeline_risk", "due_work_closed",
+  "blockers", "unblocked_work", "task_ownership", "evidence_quality"];
+
+function radarAxes(data) {
+  const axes = new Map((data.measures || []).map(item => [item.key, item]));
+  Object.entries(data.dimensions).forEach(([key, dim]) =>
+    axes.set(key, { ...dim, key, label: dimensionLabels[key], scored: true }));
+  return radarOrder.filter(key => axes.has(key)).map(key => axes.get(key));
+}
+
+function healthRadar(axes) {
+  const centre = { x: 200, y: 165 }, radius = 115;
   const wrapper = node("div", "radar-interactive");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 360 320");
+  svg.setAttribute("viewBox", "0 0 400 330");
   svg.setAttribute("class", "radar-svg");
   svg.setAttribute("role", "group");
-  const keys = ["scope_clarity", "timeline_risk", "blockers"];
-  const labels = keys.map(key => dimensionLabels[key]);
+  const keys = axes.map(axis => axis.key);
+  const labels = axes.map(axis => axis.label);
+  const dimensions = Object.fromEntries(axes.map(axis => [axis.key, axis]));
   svg.setAttribute("aria-label", keys.map((key, index) =>
     `${labels[index]} ${dimensions[key].score} of 100; target ${dimensions[key].target}`).join("; "));
   const tooltip = node("div", "radar-tooltip");
   tooltip.setAttribute("aria-live", "polite");
   const point = (index, value) => {
-    const angle = (-90 + index * 120) * Math.PI / 180;
-    return `${(180 + Math.cos(angle) * 111 * value / 100).toFixed(1)},${(165 + Math.sin(angle) * 111 * value / 100).toFixed(1)}`;
+    const angle = (-90 + index * 360 / keys.length) * Math.PI / 180;
+    return `${(centre.x + Math.cos(angle) * radius * value / 100).toFixed(1)},${(centre.y + Math.sin(angle) * radius * value / 100).toFixed(1)}`;
   };
   const shape = (values) => values.map((value, index) => point(index, value)).join(" ");
   const add = (tag, attrs) => {
@@ -1021,13 +1034,12 @@ function healthRadar(dimensions) {
   };
   keys.forEach((_, i) => {
     const [x2, y2] = point(i, 100).split(",");
-    add("line", { class: "radar-axis", x1: 180, y1: 165, x2, y2 });
+    add("line", { class: "radar-axis", x1: centre.x, y1: centre.y, x2, y2 });
   });
   [20, 40, 60, 80, 100].forEach(level => {
-    add("polygon", { class: "radar-grid", points: shape([level, level, level]) });
+    add("polygon", { class: "radar-grid", points: shape(keys.map(() => level)) });
     const [, y] = point(0, level).split(",");
-    const x = 170 - (100 - level) * 1.11 / Math.sqrt(3);
-    add("text", { class: "radar-scale", x, y, "text-anchor": "end" }).textContent = level;
+    if (level < 100) add("text", { class: "radar-scale", x: centre.x - 5, y: Number(y) + 4, "text-anchor": "end" }).textContent = level;
   });
   add("polygon", { class: "radar-target", points: shape(keys.map((key) => dimensions[key].target)) });
   add("polygon", { class: "radar-actual", points: shape(keys.map((key) => dimensions[key].score)) });
@@ -1057,8 +1069,8 @@ function healthRadar(dimensions) {
       tooltip.replaceChildren(node("strong", "", title), ...lines.map(line => node("span", "", line)));
       tooltip.hidden = false;
     }
-    const x = bounds.width * anchor.x / 360;
-    const y = bounds.height * anchor.y / 320;
+    const x = bounds.width * anchor.x / 400;
+    const y = bounds.height * anchor.y / 330;
     const left = Math.max(0, Math.min(x - tooltip.offsetWidth / 2, bounds.width - tooltip.offsetWidth));
     tooltip.style.left = left + "px";
     tooltip.style.setProperty("--tip-x", (x - left) + "px");
@@ -1069,15 +1081,16 @@ function healthRadar(dimensions) {
     tooltip.style.top = (below ? y + 14 : top) + "px";
   };
   const showPoint = (p, type = p.type) => {
-    const { score, target, weight } = dimensions[keys[p.index]];
+    const { score, target, scored, detail } = dimensions[keys[p.index]];
     const gap = score - target;
     const difference = gap < 0 ? Math.abs(gap) + " points below target" :
       gap > 0 ? gap + " points above target" : "On target";
     const lines = type === "target"
-      ? ["Planning target " + target + "/100", "Project score " + score + "/100"]
-      : ["Project score " + score + "/100", "Target " + target + "/100"];
-    if (type === "score" && Number.isFinite(weight)) {
-      lines.push(Number((score * weight).toFixed(1)) + " weighted points");
+      ? ["Planning target " + target + " · project score " + score]
+      : ["Project score " + score + " · target " + target];
+    if (type !== "target") {
+      if (detail) lines.push(detail);
+      lines.push(scored ? "Counts for one third of the overall score" : "For context only, not part of the score");
     }
     show(type + p.index, p, labels[p.index], [...lines, difference], [p.index], type);
   };
@@ -1086,7 +1099,7 @@ function healthRadar(dimensions) {
   keys.forEach((key, i) => {
     add("polygon", {
       class: "radar-region", "data-axis": i, "aria-hidden": "true",
-      points: ["180,165", point((i + 1) % 3, -50), point(i, 100), point((i + 2) % 3, -50)].join(" "),
+      points: [`${centre.x},${centre.y}`, point(i - .5, 100), point(i, 100), point(i + .5, 100)].join(" "),
     });
   });
   const bindFocus = (element, p, type) => {
@@ -1107,10 +1120,21 @@ function healthRadar(dimensions) {
       bindFocus(marker, p, type);
     }
   }
-  [[180, 31, "middle"], [346, 270, "end"], [14, 270, "start"]].forEach(([x, y, anchor], index) => {
-    const label = add("text", { class: "radar-label", x, y, "text-anchor": anchor });
-    label.dataset.dimension = keys[index];
-    label.textContent = labels[index];
+  keys.forEach((key, index) => {
+    const [x, y] = point(index, 113).split(",").map(Number);
+    const side = Math.abs(x - centre.x) < 2 ? "middle" : x > centre.x ? "start" : "end";
+    const label = add("text", { class: "radar-label", x, "text-anchor": side });
+    if (!dimensions[key].scored) label.classList.add("is-supporting");
+    label.dataset.dimension = key;
+    const words = labels[index].split(" "), last = words.pop();
+    const top = side !== "middle" ? y - 3 : y < centre.y ? y - 11 : y + 9;
+    [words.join(" "), last].forEach((text, line) => {
+      const part = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+      part.setAttribute("x", x);
+      part.setAttribute("y", top + line * 14);
+      part.textContent = text;
+      label.appendChild(part);
+    });
     bindFocus(label, series[0].points[index], "axis");
   });
 
@@ -1140,8 +1164,8 @@ function healthRadar(dimensions) {
       return show("edge-" + type + a.index, anchor, type === "score" ? "Project scores" : "Planning targets",
         indices.map(i => labels[i] + " · " + dimensions[keys[i]][type] + "/100"), indices, type);
     }
-    const index = event.target.classList.contains("radar-label")
-      ? keys.indexOf(event.target.dataset.dimension) : Number(event.target.dataset.axis);
+    const label = event.target.closest(".radar-label");
+    const index = label ? keys.indexOf(label.dataset.dimension) : Number(event.target.dataset.axis);
     if (series[0].points[index]) showPoint(series[0].points[index], "axis");
     else hide();
   };
@@ -1163,21 +1187,20 @@ function gapText(gap) {
 
 function healthSummary(data) {
   const summary = node("section", "health-summary");
-  const gap = data.industry_score - data.industry_target;
+  const gap = data.score - data.target;
   const score = node("div", "health-score");
-  const value = node("strong", "", data.industry_score);
+  const value = node("strong", "", data.score);
   value.appendChild(node("small", "", " / 100"));
-  score.append(node("h3", "", "Weighted health"), value,
+  score.append(node("h3", "", "Overall health"), value,
     node("span", gap < 0 ? "score-shortfall" : "score-met", gapText(gap)));
 
   const profile = node("div", "health-profile");
   const meter = node("div", "health-meter");
   meter.setAttribute("aria-hidden", "true");
-  meter.style.setProperty("--score", `${data.industry_score}%`);
-  meter.style.setProperty("--target", `${data.industry_target}%`);
-  const origin = data.industry_detection === "manual" ? "Selected by you" : "Detected from verified findings";
-  profile.append(node("h3", "", data.industry_label), node("small", "", origin), meter,
-    node("span", "", `Planning target ${data.industry_target}/100`));
+  meter.style.setProperty("--score", `${data.score}%`);
+  meter.style.setProperty("--target", `${data.target}%`);
+  profile.append(node("h3", "", "Planning target"), meter,
+    node("span", "", `${data.target}/100 for every dimension`));
 
   const focus = node("div", "health-focus");
   const dimensions = Object.entries(data.dimensions);
@@ -1185,8 +1208,7 @@ function healthSummary(data) {
   const priorities = dimensions.filter(([, dim]) => dim.gap === lowest).map(([key]) => dimensionLabels[key]);
   focus.append(node("h3", "", lowest < 0 ? "Largest target gap" : "Target check"),
     node("strong", "", lowest < 0 ? priorities.join(" · ") : "All targets met"),
-    node("span", "", lowest < 0 ? gapText(lowest) : "All three dimensions meet their targets"),
-    node("small", "", `Equal-weight average · ${data.score}/100`));
+    node("span", "", lowest < 0 ? gapText(lowest) : "All three dimensions meet their targets"));
   if (data.confidence) {
     const reasons = dimensions.filter(([, dim]) => dim.reason)
       .map(([key, dim]) => `${dimensionLabels[key]}: ${dim.reason}`);
@@ -1196,31 +1218,84 @@ function healthSummary(data) {
   return summary;
 }
 
+/* The arithmetic behind one dimension, using the same rates as the server. */
+function scoreSteps(key, dim) {
+  const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  if (key === "scope_clarity") {
+    const found = dim.verified_fields;
+    return [`${found.length} of 4 sections verified × 25 = ${dim.score}`,
+      `Found: ${found.join(", ")}`];
+  }
+  const counts = dim.severity_counts;
+  const losses = key === "timeline_risk"
+    ? [[counts.high, "high risk", 30], [counts.medium, "moderate risk", 15], [counts.low, "low risk", 5]]
+    : [[dim.verified_blockers, "blocker", 25], [dim.verified_pending_decisions, "pending decision", 10]];
+  const lost = losses.reduce((sum, [count, , rate]) => sum + count * rate, 0);
+  return ["Starts at 100",
+    ...losses.filter(([count]) => count).map(([count, word, rate]) => `${plural(count, word)} × ${rate} = −${count * rate}`),
+    lost > 100 ? `100 − ${lost} is below zero, so it stops at 0` : `100 − ${lost} = ${dim.score}`];
+}
+
 function scoreComposition(dimensions) {
-  const panel = chartPanel("Weighted score breakdown",
-    "Each dimension contributes its score multiplied by its profile weight.", "score-composition");
-  const series = Object.entries(dimensions).map(([key, dim]) => ({
-    key, points: dim.score * dim.weight,
-  }));
+  const panel = chartPanel("Score breakdown",
+    "Each dimension adds up to a third of the overall score. Hover over a row or a colour to see the calculation.",
+    "score-composition");
+  const short = value => Number(value.toFixed(1));
+  const series = Object.entries(dimensions).map(([key, dim]) => {
+    const points = dim.score * dim.weight;
+    return { key, points, label: dimensionLabels[key], title: `${dimensionLabels[key]} · ${dim.score}/100`,
+      steps: [...scoreSteps(key, dim), `${dim.score} ÷ 3 = ${short(points)} points`] };
+  });
   const earned = series.reduce((sum, item) => sum + item.points, 0);
+  series.push({ key: "remaining", points: Math.max(0, 100 - earned), label: "Points not earned",
+    title: `${short(Math.max(0, 100 - earned))} points not earned`,
+    steps: Object.entries(dimensions).map(([key, dim]) =>
+      `${dimensionLabels[key]} lost ${short((100 - dim.score) * dim.weight)} of ${short(100 * dim.weight)}`) });
   const plot = node("div", "score-plot");
   const donut = node("div", "score-donut");
-  donut.setAttribute("aria-hidden", "true");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("aria-hidden", "true");
+  donut.append(svg, node("strong", "", short(earned)));
   const legend = node("div", "score-key");
+  const detail = node("div", "score-detail");
+  detail.setAttribute("aria-live", "polite");
+  const clear = () => {
+    panel.querySelectorAll(".is-selected").forEach(el => el.classList.remove("is-selected"));
+    detail.replaceChildren(node("strong", "", `Overall health · ${Math.round(earned)}/100`),
+      node("span", "", `${series.slice(0, 3).map(item => short(item.points)).join(" + ")} = ${short(earned)}`));
+  };
   let start = 0;
-  const stops = [];
-  for (const { key, points } of [...series, { key: "remaining", points: Math.max(0, 100 - earned) }]) {
-    const line = node("div", "score-key-row");
-    line.append(node("i", `dimension-${key}`), node("span", "", dimensionLabels[key] || "Points not earned"),
-      node("strong", "", `${Number(points.toFixed(1))} pts`));
-    legend.appendChild(line);
-    stops.push(`var(--${key}) ${start}% ${start + points}%`);
-    start += points;
-  }
-  donut.style.background = `conic-gradient(${stops.join(", ")})`;
-  donut.appendChild(node("strong", "", Number(earned.toFixed(1))));
+  series.forEach(({ key, points, label, title, steps }) => {
+    const row = node("div", "score-key-row");
+    row.tabIndex = 0;
+    row.append(node("i", `dimension-${key}`), node("span", "", label), node("strong", "", `${short(points)} pts`));
+    legend.appendChild(row);
+    const parts = [row];
+    if (points > 0) {
+      const arc = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      Object.entries({ cx: 50, cy: 50, r: 42, pathLength: 100, class: `score-arc dimension-${key}`,
+        "stroke-dasharray": `${points} 100`, "stroke-dashoffset": -start }).forEach(([name, value]) => arc.setAttribute(name, value));
+      svg.appendChild(arc);
+      parts.push(arc);
+      start += points;
+    }
+    const show = () => {
+      clear();
+      parts.forEach(part => part.classList.add("is-selected"));
+      detail.replaceChildren(node("strong", "", title), ...steps.map(step => node("span", "", step)));
+    };
+    parts.forEach(part => {
+      part.addEventListener("pointerenter", show);
+      part.addEventListener("pointerdown", show);
+      part.addEventListener("pointerleave", event => { if (event.pointerType !== "touch") clear(); });
+    });
+    row.addEventListener("focus", show);
+    row.addEventListener("blur", clear);
+  });
+  clear();
   plot.append(donut, legend);
-  panel.appendChild(plot);
+  panel.append(plot, detail);
   return panel;
 }
 
@@ -1261,6 +1336,18 @@ function findingList(label) {
 
 function openOneAtATime(panel, selector) {
   const groups = [...panel.querySelectorAll(selector)].filter(group => group.tagName === "DETAILS");
+  groups.forEach(group => {
+    const summary = group.querySelector("summary");
+    // Closing a list above would pull this row away from the pointer, so hold its position.
+    summary.addEventListener("click", () => {
+      if (group.open) return;
+      const top = summary.getBoundingClientRect().top;
+      const hold = () => scrollBy({ top: summary.getBoundingClientRect().top - top, behavior: "instant" });
+      groups.forEach(other => { if (other !== group) other.open = false; });
+      hold();
+      requestAnimationFrame(hold);
+    });
+  });
   groups.forEach(group => group.addEventListener("toggle", () => {
     if (group.open) groups.forEach(other => { if (other !== group) other.open = false; });
   }));
@@ -1441,13 +1528,13 @@ function buildHealthReport(data, container) {
   const comparison = node("div", "health-detail-grid");
   const radar = node("div", "panel portal-chart-panel radar-panel");
   radar.appendChild(node("h3", "", "Project health radar"));
-  radar.appendChild(node("p", "chart-note", "Project score compared with profile targets"));
-  radar.appendChild(healthRadar(data.dimensions));
+  radar.appendChild(node("p", "chart-note", "Bold points make up the score. The others add context and don't change it. Hover over a point for details."));
+  radar.appendChild(healthRadar(radarAxes(data)));
   const legend = node("div", "radar-legend");
   legend.append(node("span", "radar-legend-actual", "Project score"),
     node("span", "radar-legend-target", "Planning target"));
   radar.appendChild(legend);
-  const dimensionPanel = chartPanel("Health dimensions", "Markers show targets. Weighted points are rounded for display.", "dimension-panel");
+  const dimensionPanel = chartPanel("Health dimensions", "Each one counts for a third of the overall score. Markers show the target.", "dimension-panel");
   Object.entries(data.dimensions).forEach(([key, dim]) => {
     const row = node("div", `dimension-row dimension-${key}`);
     const head = node("div", "dimension-head");
@@ -1461,9 +1548,21 @@ function buildHealthReport(data, container) {
     benchmark.style.width = `${dim.target}%`;
     track.append(benchmark, fill, target); row.append(head, track,
       node("div", "dimension-foot", `Target ${dim.target} · ${gapText(dim.gap)}`),
-      node("small", "weighted-points", `${earned} of ${possible} weighted points`));
+      node("small", "weighted-points", `${earned} of ${possible} points`));
     dimensionPanel.appendChild(row);
   });
+  if (data.measures?.length) {
+    const measures = node("div", "supporting-measures");
+    measures.appendChild(node("h4", "", "Supporting measures"));
+    data.measures.forEach(({ label, detail, score }) => {
+      const line = node("div", "scope-line");
+      const text = node("span", "", label);
+      text.appendChild(node("small", "", detail));
+      line.append(text, node("strong", "", `${score}%`));
+      measures.appendChild(line);
+    });
+    dimensionPanel.appendChild(measures);
+  }
   comparison.append(radar, dimensionPanel);
   container.appendChild(comparison);
   if (documents) container.appendChild(documents);
@@ -1533,17 +1632,16 @@ function buildHealthReport(data, container) {
 }
 
 function initHealth() {
-  const cached = readCache("health", null);
+  const saved = readCache("health", null);
+  const cached = saved?.measures ? saved : null;      // older saved reports used another score
   const status = document.getElementById("scoreHealthStatus");
   if (cached) {
-    const select = document.getElementById("industrySelect");
-    select.value = cached.industry_detection === "manual" ? cached.industry : "auto";
     renderHealthPage(cached);
     if (!cached.analysis) showStatus(status, "Recalculate health to include the document breakdown.");
   } else {
     const preview = node("section", "health-summary health-preview");
     const intro = node("div");
-    intro.append(node("h3", "", "Weighted health"), node("strong", "", "Awaiting calculation"));
+    intro.append(node("h3", "", "Overall health"), node("strong", "", "Awaiting calculation"));
     const meter = node("div", "health-meter");
     meter.setAttribute("aria-hidden", "true");
     const explanation = node("div");
@@ -1576,8 +1674,7 @@ function initHealth() {
     button.setAttribute("aria-busy", "true");
     showStatus(status, "Calculating from project documents...");
     try {
-      const industry = encodeURIComponent(document.getElementById("industrySelect").value);
-      const data = await request(projectPath(`/health-score?industry=${industry}`), { method: "POST" });
+      const data = await request(projectPath("/health-score"), { method: "POST" });
       renderHealthPage(data);
       try {
         saveCache("health", data);
