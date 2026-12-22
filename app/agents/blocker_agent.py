@@ -1,5 +1,6 @@
-from app.agents.base import BaseAgent
-from app.agents.schemas import BlockerResult
+from app.agents.base import BaseAgent, _norm
+from app.agents.schemas import Blocker, BlockerResult
+from app.agents.task_rows import TaskRow, mentions
 
 
 class BlockerAgent(BaseAgent):
@@ -27,3 +28,16 @@ class BlockerAgent(BaseAgent):
                          "evidence": "...", "source": "..."}],
   "not_found": ["..."]
 }"""
+
+    def add_rule_findings(self, result: BlockerResult, rows: list[TaskRow]) -> None:
+        # Large task lists tempt the model to list every row. Keep only rows that need attention.
+        routine = [r for r in rows if not (r.blocked or r.unowned or r.overdue(self.today))]
+        result.action_items = [item for item in result.action_items if not any(
+            item.source == r.source and len(item.evidence) >= 8 and _norm(item.evidence) in _norm(r.text)
+            for r in routine)]
+        found = list(result.blockers)
+        result.blockers += [
+            Blocker(description=f"{row.name} is marked as blocked in the task list.",
+                    affected_work=row.name, owner=row.stated_owner,
+                    evidence=row.text, source=row.source, verified=True, origin="rule")
+            for row in rows if row.blocked and not mentions(found, row)]

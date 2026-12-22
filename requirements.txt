@@ -1,7 +1,6 @@
 # Core
 pdfplumber>=0.11
 python-docx>=1.1
-pandas>=2.0
 numpy>=1.26
 chromadb>=0.5
 # Embeddings (local, free). Not needed if EMBEDDING_BACKEND=hash

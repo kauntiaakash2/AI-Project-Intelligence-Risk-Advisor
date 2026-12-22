@@ -1,0 +1,51 @@
+{
+  "_comment": "Hand-written answer key for the clinic project. Same matching rules as ../ground_truth.json.",
+  "scope.goals": [
+    [["missed appointments"], ["9 percent", "9%"]],
+    [["book"], ["online", "without calling"]]
+  ],
+  "scope.milestones": [
+    [["prototype"], ["19 february"]],
+    [["sms"], ["26 march"]],
+    [["pilot", "northgate"], ["23 april"]],
+    [["four sites", "go live", "go-live"], ["28 may"]]
+  ],
+  "scope.deliverables": [
+    [["online booking"]],
+    [["sms reminder"]],
+    [["clinician calendar"]],
+    [["reporting"]]
+  ],
+  "scope.out_of_scope": [
+    [["video"]],
+    [["billing", "insurance"]]
+  ],
+  "scope.responsibilities": [
+    [["priya"], ["product owner"]],
+    [["tomas"], ["backend"]],
+    [["hana"], ["interface"]],
+    [["callum"], ["testing"]]
+  ],
+  "risks.risks": [
+    [["contract"], ["not been signed", "unsigned", "not signed"]],
+    [["security review"]],
+    [["import"], ["northgate", "behind", "room names"]],
+    [["test environment"]],
+    [["no owner", "unassigned", "without an owner", "owner: (blank)"], ["check accessibility", "collect feedback", "cp-029", "review reminder", "document reminder"]]
+  ],
+  "blockers.action_items": [
+    [["tomas"], ["room names"]],
+    [["priya"], ["contract"]],
+    [["callum"], ["test environment"]]
+  ],
+  "blockers.blockers": [
+    [["test environment"]],
+    [["cp-017"]],
+    [["cp-046"]],
+    [["cp-078"]],
+    [["cp-103"]]
+  ],
+  "blockers.pending_decisions": [
+    [["data centre", "data center"], ["cloud"]]
+  ]
+}

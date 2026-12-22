@@ -292,6 +292,8 @@ function renderDocumentDetails(container, documents) {
     ["Action list", documents.action_items || [], (item) => resultCard(item.task,
       [`Owner: ${item.owner || "Unassigned"}`, `Due: ${item.due_date || "Not stated"}`], item)],
   ];
+  const notice = coverageNotice([["Drafts", documents]]);
+  if (notice) container.appendChild(notice);
   groups.forEach(([title, items, makeCard]) => container.appendChild(resultGroup(title, items, makeCard)));
   if (documents.not_found?.length) {
     const missing = node("div", "panel portal-result-group");
@@ -300,6 +302,22 @@ function renderDocumentDetails(container, documents) {
     documents.not_found.forEach((item) => list.appendChild(node("li", "", item)));
     missing.appendChild(list); container.appendChild(missing);
   }
+}
+
+// Large projects can exceed the reading limit. Say so instead of implying a full review.
+function coverageNotice(results) {
+  const partial = results.filter(([, result]) => result?.coverage?.partial);
+  if (!partial.length) return null;
+  const notice = node("div", "panel dashboard-warning", "Only part of the documents was read. Some findings may be missing.");
+  partial.forEach(([label, { coverage }]) => notice.appendChild(node("p", "",
+    `${label}: ${coverage.chunks_used} of ${coverage.chunks_total} document sections read` +
+    (coverage.task_rows_checked ? `; all ${coverage.task_rows_checked} task-list rows were read for status, owner and due date.` : "."))));
+  notice.appendChild(node("p", "", "Raise AGENT_MAX_BATCHES in .env to read more."));
+  return notice;
+}
+
+function analysisCoverageNotice(analysis) {
+  return coverageNotice([["Scope", analysis?.scope], ["Risks", analysis?.risks], ["Blockers", analysis?.blockers]]);
 }
 
 function draftItemCount(documents) {
@@ -336,6 +354,8 @@ function findingSections(analysis) {
 function renderAgentFindings(container, analysis) {
   const openAgent = container.querySelector(".agent-findings-panel[open]")?.dataset.agent;
   container.replaceChildren();
+  const notice = analysisCoverageNotice(analysis);
+  if (notice) container.appendChild(notice);
   const sections = findingSections(analysis);
   sections.forEach(([name, data, groups], index) => {
     const details = node("details", "agent-findings-panel");
@@ -1167,6 +1187,11 @@ function healthSummary(data) {
     node("strong", "", lowest < 0 ? priorities.join(" · ") : "All targets met"),
     node("span", "", lowest < 0 ? gapText(lowest) : "All three dimensions meet their targets"),
     node("small", "", `Equal-weight average · ${data.score}/100`));
+  if (data.confidence) {
+    const reasons = dimensions.filter(([, dim]) => dim.reason)
+      .map(([key, dim]) => `${dimensionLabels[key]}: ${dim.reason}`);
+    focus.appendChild(node("small", "", [`Confidence: ${data.confidence}`, ...reasons].join(" · ")));
+  }
   summary.append(score, profile, focus);
   return summary;
 }
@@ -1290,7 +1315,7 @@ function documentBreakdown(data, container) {
   container.appendChild(stats);
 
   const charts = node("div", "health-detail-grid");
-  if (data.dimensions) charts.appendChild(scoreComposition(data.dimensions));
+  if (data.score !== null) charts.appendChild(scoreComposition(data.dimensions));
   charts.appendChild(planningChart(analysis));
   const sources = sourceChart(documents, groups);
   const breakdown = chartPanel("Project document breakdown",
@@ -1326,7 +1351,7 @@ function documentBreakdown(data, container) {
     breakdown.appendChild(details);
   }
   container.appendChild(charts);
-  if (!data.dimensions) {
+  if (data.score === null) {
     charts.appendChild(sources);
     container.appendChild(breakdown);
     return;
@@ -1368,8 +1393,20 @@ function showHealthPanels(container, report) {
 }
 
 function buildHealthReport(data, container) {
+  const notice = analysisCoverageNotice(data.analysis);
+  if (notice) container.appendChild(notice);
   if (data.score === null) {
     container.appendChild(node("div", "empty-state", data.method));
+    if (data.dimensions) {
+      const panel = chartPanel("Health dimensions", "An overall score needs evidence for all three.");
+      Object.entries(data.dimensions).forEach(([key, dim]) => {
+        const line = node("div", "scope-line");
+        line.append(node("span", "", dimensionLabels[key]),
+          node("strong", "", dim.score === null ? "Not enough evidence" : `${dim.score}/100`));
+        panel.appendChild(line);
+      });
+      container.appendChild(panel);
+    }
     documentBreakdown(data, container);
     return;
   }
@@ -1423,7 +1460,7 @@ function buildHealthReport(data, container) {
   const counts = data.dimensions.timeline_risk.severity_counts;
   const total = counts.high + counts.medium + counts.low;
   const deductions = chartPanel("Delivery deductions",
-    `${total} verified risk${total === 1 ? "" : "s"} · Each dimension starts at 100 and stops at zero.`, "deduction-panel");
+    `${total} verified schedule risk${total === 1 ? "" : "s"} · Each dimension starts at 100 and stops at zero.`, "deduction-panel");
   const { verified_blockers, verified_pending_decisions } = data.dimensions.blockers;
   const rows = [["High risks", counts.high, 30], ["Moderate risks", counts.medium, 15],
     ["Low risks", counts.low, 5], ["Blockers", verified_blockers, 25],
@@ -1556,16 +1593,20 @@ function renderDashboard(data) {
     }
     content.appendChild(notice);
   }
+  const notice = analysisCoverageNotice(data.analysis);
+  if (notice) content.appendChild(notice);
   const { risks, blockers } = data.analysis;
   const { score, dimensions } = data.health;
+  const missingScore = key => !dimensions ? "Awaiting scope evidence"
+    : dimensions[key].score === null && `No score: ${dimensions[key].reason}`;
   const scores = [
-    { label: "Overall health", value: score, detail: score == null ? "Insufficient scope evidence" : "Equal-weight average" },
+    { label: "Overall health", value: score, detail: score == null ? "Not enough evidence" : `Equal-weight average · ${data.health.confidence} confidence` },
     { label: "Scope clarity", value: dimensions?.scope_clarity.score,
       detail: dimensions ? `${dimensions.scope_clarity.verified_fields.length} of 4 sections verified` : "Awaiting scope evidence" },
     { label: "Timeline health", value: dimensions?.timeline_risk.score,
-      detail: `Verified risks · ${verified(risks.risks).length}` },
+      detail: missingScore("timeline_risk") || `Schedule risks · ${dimensions.timeline_risk.verified_risks}` },
     { label: "Blocker health", value: dimensions?.blockers.score,
-      detail: `Blockers · ${verified(blockers.blockers).length} / Decisions · ${verified(blockers.pending_decisions).length}` },
+      detail: missingScore("blockers") || `Blockers · ${verified(blockers.blockers).length} / Decisions · ${verified(blockers.pending_decisions).length}` },
   ];
   const grid = node("div", "dashboard-grid");
   const order = ["high", "medium", "low"];

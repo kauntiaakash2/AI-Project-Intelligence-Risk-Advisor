@@ -144,7 +144,10 @@
       if (!response.ok) throw new Error(result.detail || `Request failed (HTTP ${response.status})`);
       turns.push({ question, answer: result.answer, citations: result.citations || [] });
       writeTurns(turns);
-      status.textContent = result.grounded ? "Answer grounded in cited files." : "No verified answer found.";
+      const dropped = result.dropped_claims || 0;
+      status.textContent = !result.grounded ? "No verified answer found."
+        : dropped ? `Answer grounded in cited files. ${dropped} unsupported statement${dropped === 1 ? " was" : "s were"} removed.`
+          : "Answer grounded in cited files.";
     } catch (error) {
       input.value = question;
       status.textContent = `Question failed: ${error.message}`;

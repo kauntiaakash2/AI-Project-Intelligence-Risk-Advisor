@@ -25,7 +25,7 @@ FastAPI serves HTML, CSS, JavaScript and the API on one origin. The browser stor
 
 - A Section holds text, kind and optional PDF page. A Document holds sections, original filename, source type, parser metadata and a content identifier from the first 12 hexadecimal characters of SHA-1. The identifier is for deduplication.
 - A Chunk holds its document ID, index, text, source metadata and page range. A chunk ID combines the document ID with a zero-padded index. IngestResult returns identifiers, file type, counts and warnings.
-- PDF extraction uses pdfplumber and preserves page numbers. A scanned document without extractable text fails. DOCX processing preserves paragraph and table order. CSV labels each cell with its header and renders blank cells as `(blank)` so missing assignments remain visible. TXT and Markdown are decoded as text.
+- PDF extraction uses pdfplumber and preserves page numbers. A scanned document without extractable text fails. DOCX processing preserves paragraph and table order. CSV labels each cell with its header and renders blank cells as `(blank)` so missing assignments remain visible. The CSV delimiter (comma, semicolon, tab or pipe) is detected. Rows whose cell count differs from the header keep their column order, label surplus values `Extra cell` and add a warning with row numbers. TXT, Markdown and CSV are decoded as UTF-16 only when the file has a byte-order mark, then as UTF-8, Windows-1252 or Latin-1.
 - Paragraphs are packed to the configured word budget. Overlap from the previous body can extend the final text beyond that budget. CSV rows stay whole without overlap. An unusually long row can exceed the budget.
 - The embedding backend produces local normalized vectors. Use a separate Chroma directory when changing embedding models. The hash backend is for deterministic tests. One collection per project uses cosine distance. Retrieval asks for three times the requested count, keeps original rank and removes repeats by filename and whitespace-normalized text.
 - A same-name upload removes older indexed versions. Identical bytes share a document ID even under different names. Deletion removes vectors. Uploaded originals and saved snapshots need their own retention policy.
@@ -34,13 +34,13 @@ FastAPI serves HTML, CSS, JavaScript and the API on one origin. The browser stor
 
 Scope extracts goals, dated milestones, deliverables, exclusions and responsibilities. Risk receives scope milestones and responsibilities as context and returns severity, forecast and mitigation. Blocker extracts actions, dependencies and pending decisions. Documentation generates stories with acceptance criteria, a risk register and actions.
 
-Each agent retrieves multiple queries, retains each chunk's best similarity, fits the highest scoring chunks into a word budget while keeping at least one available chunk, then orders excerpts by file and index. Pydantic validates JSON with one correction attempt. Verification ignores model-provided flags and checks each quote against a retrieved chunk of the named file. Quotes must contain at least eight characters after whitespace and case normalization. The dashboard displays verified items only. A matching quote cannot prove that the interpretation or forecast follows from it.
+Each agent retrieves multiple queries, retains each chunk's best similarity, fits the highest scoring chunks into a word budget while keeping at least one available chunk, then orders excerpts by file and index. Remaining matches and then all other chunks are read in further calls, up to `AGENT_MAX_BATCHES`. Each batch is verified against its own text before results are merged. Every result has a `coverage` object, and the UI warns when only part of the project was read. The risk and blocker agents also check every CSV task row in code for blocked status, missing owner and passed due date. These findings have `origin: "rule"` and are added only when the model did not report them. Dates such as 03/04/2026 are ambiguous and are ignored. Pydantic validates JSON with one correction attempt. Verification ignores model-provided flags and checks each quote against a retrieved chunk of the named file. Quotes must contain at least eight characters after normalizing whitespace, case, and typographic quotes and dashes. The dashboard displays verified items only. A matching quote cannot prove that the interpretation or forecast follows from it.
 
-The assistant uses the previous user question to clarify retrieval and up to six recent turns for conversational context. Only retrieved text can support a citation. When no source and quote pair passes verification the assistant declines to assert an answer. Check each claim against its citations, especially for answers with several claims.
+The assistant uses the previous user question to clarify retrieval and up to six recent turns for conversational context. Only retrieved text can support a citation. The answer is a list of claims. A claim is kept only when one of its quotes is found in the named source and every number, date and recognised name in the claim appears in its quotes. Other claims are removed and counted in `dropped_claims`. When none remain the assistant declines to answer. These checks catch invented details. They cannot confirm that a quote supports the meaning of a claim, and a name at the start of a sentence can be missed, so review important answers.
 
 ## Project health and snapshots
 
-Scope clarity awards 25 points for each verified category among goals, milestones, deliverables and responsibilities. Without scope evidence the score is unavailable. Timeline health starts at 100 and subtracts 30, 15 or 5 per verified high, medium or low risk. Blocker health starts at 100 and subtracts 25 per verified blocker and 10 per verified pending decision. Penalties stop at zero. Dashboard health is the rounded arithmetic mean. Health also provides a weighted score using the selected profile or keyword matches in verified findings. Industry targets are internal planning thresholds. They do not represent peer measurements.
+Scope clarity awards 25 points for each verified category among goals, milestones, deliverables and responsibilities. Without scope evidence the score is unavailable. Timeline health starts at 100 and subtracts 30, 15 or 5 per verified high, medium or low risk. Scope and technical risks are listed but not scored. Blocker health starts at 100 and subtracts 25 per verified blocker and 10 per verified pending decision. Penalties stop at zero. A dimension has no score when its agent did not run, when it returned only unverified findings, or when it found nothing after a partial reading. The overall score is then unavailable. Each dimension reports its unverified count and a high, medium or low confidence. Dashboard health is the rounded arithmetic mean. Health also provides a weighted score using the selected profile or keyword matches in verified findings. Industry targets are internal planning thresholds. They do not represent peer measurements.
 
 The server captures the inventory before generation and writes the complete result, UTC time, model, file metadata and sorted document IDs to a temporary sibling file. Atomic replacement publishes `<parent of CHROMA_PATH>/insights/<project>/analysis.json`. A failed agent leaves the previous snapshot intact. Dashboard reads compare filenames and IDs to classify additions, removals and replacements. Changes during a run can make its result immediately stale. Refresh regenerates the analysis over the current index. The agent pause applies only to explicit dashboard refresh. Avoid concurrent writes to a project because the last completed save wins.
 
@@ -74,8 +74,8 @@ Environment variables override local dotenv values. The following runtime defaul
 | EMBEDDING_MODEL | all-MiniLM-L6-v2 | Local semantic model |
 | CHROMA_PATH | data/chroma | Persistent vector store |
 | UPLOAD_DIR | data/uploads | Original files by project |
-| CHUNK_MAX_WORDS | 200 | Paragraph packing budget |
-| CHUNK_OVERLAP_WORDS | 30 | Context carried between text chunks |
+| CHUNK_MAX_WORDS | 120 | Paragraph packing budget |
+| CHUNK_OVERLAP_WORDS | 20 | Context carried between text chunks |
 | MAX_UPLOAD_MB | 20 | Per-file limit |
 | ADMIN_TOKEN | empty | Settings access control |
 | LLM_PROVIDER | groq | Groq or Gemini |
@@ -84,8 +84,10 @@ Environment variables override local dotenv values. The following runtime defaul
 | GEMINI_API_KEY | empty | Optional provider credential |
 | GEMINI_MODEL | gemini-3.7-flash | Selected Gemini model |
 | AGENT_K_PER_QUERY | 3 | Hits per retrieval query |
-| AGENT_MAX_CONTEXT_WORDS | 1200 | Retrieved word budget |
-| INSIGHTS_AGENT_PAUSE_SECONDS | 0 | Template recommends 20 seconds between refresh agents |
+| ASSISTANT_K | 8 | Chunks retrieved for each chat question |
+| AGENT_MAX_CONTEXT_WORDS | 1200 | Word budget for each model call |
+| AGENT_MAX_BATCHES | 5 | Most model calls per agent on a large project |
+| INSIGHTS_AGENT_PAUSE_SECONDS | 0 | Template recommends 20 seconds between refresh agents and batches |
 | OPENAI_API_KEY | empty | Unused setting |
 | OPENAI_MODEL | gpt-4o-mini | Unused setting |
 

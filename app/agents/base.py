@@ -5,12 +5,14 @@ import datetime as dt
 import json
 import logging
 import re
+import time
 from typing import ClassVar
 
 from pydantic import BaseModel, ValidationError
 
 from app.agents.llm import AgentError, LLMClient
-from app.agents.schemas import EvidenceItem
+from app.agents.schemas import AgentResult, Coverage, EvidenceItem
+from app.agents.task_rows import TaskRow, task_rows
 from app.config import get_settings
 from app.rag.pipeline import KnowledgeBase
 
@@ -26,8 +28,18 @@ Rules you must follow:
 logger = logging.getLogger(__name__)
 
 
+_TYPOGRAPHY = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-",
+                             "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-"})
+
+
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", s).strip().lower()
+    """Ignore case, spacing and typographic quotes or dashes, which models often change when quoting."""
+    return re.sub(r"\s+", " ", s.translate(_TYPOGRAPHY)).strip().lower()
+
+
+def clean_source(source: str) -> str:
+    """Models sometimes copy the whole context header: 'notes.txt (chunk 0)'."""
+    return re.sub(r"^#+\s*|\s*\(chunk \d+\)\s*$", "", source.strip())
 
 
 def _parse_json(raw: str) -> dict:
@@ -41,7 +53,7 @@ def _parse_json(raw: str) -> dict:
 
 class BaseAgent:
     name: ClassVar[str]
-    result_model: ClassVar[type[BaseModel]]
+    result_model: ClassVar[type[AgentResult]]
     queries: ClassVar[list[str]]
     task: ClassVar[str]              # what to extract
     output_format: ClassVar[str]     # example JSON shown to the model
@@ -53,27 +65,50 @@ class BaseAgent:
         self.today = today or dt.date.today()
 
     # ---- retrieval ----
-    def gather_context(self) -> list[dict]:
+    def _ranked(self, k: int | None = None) -> list[dict]:
         seen: dict[str, dict] = {}
         for q in self.queries:
-            for hit in self.kb.retrieve(q, self.k):
+            for hit in self.kb.retrieve(q, k or self.k):
                 current = seen.get(hit["chunk_id"])
                 if current is None or hit["score"] > current["score"]:
                     seen[hit["chunk_id"]] = hit
+        return sorted(seen.values(), key=lambda hit: hit["score"], reverse=True)
 
-        candidates = sorted(seen.values(), key=lambda hit: hit["score"], reverse=True)
+    @staticmethod
+    def _take(candidates: list[dict]) -> tuple[list[dict], list[dict]]:
+        """Split candidates into those that fit one prompt and the rest."""
         word_budget = get_settings().agent_max_context_words
-        kept = []
+        kept, rest = [], []
         used_words = 0
         for hit in candidates:
             chunk_words = len(hit["text"].split())
             if not kept or used_words + chunk_words <= word_budget:
                 kept.append(hit)
                 used_words += chunk_words
+            else:
+                rest.append(hit)
+        kept.sort(key=lambda hit: (hit["metadata"]["filename"], hit["metadata"]["chunk_index"]))
+        return kept, rest
 
-        if len(kept) < len(candidates):
+    def gather_context(self) -> list[dict]:
+        """The best-matching chunks that fit a single prompt."""
+        candidates = self._ranked()
+        kept, rest = self._take(candidates)
+        if rest:
             logger.warning("Context trimmed: kept %s of %s chunks", len(kept), len(candidates))
-        return sorted(kept, key=lambda hit: (hit["metadata"]["filename"], hit["metadata"]["chunk_index"]))
+        return kept
+
+    def gather_batches(self, chunks: list[dict]) -> list[list[dict]]:
+        """Best matches first, then every other chunk by relevance, in up to AGENT_MAX_BATCHES prompts."""
+        remaining = list({hit["chunk_id"]: hit for hit in
+                          [*self._ranked(), *self._ranked(len(chunks)), *chunks]}.values())
+        batches = []
+        while remaining and len(batches) < max(1, get_settings().agent_max_batches):
+            batch, remaining = self._take(remaining)
+            batches.append(batch)
+        if remaining:
+            logger.warning("%s: %s of %s chunks not read", self.name, len(remaining), len(chunks))
+        return batches
 
     @staticmethod
     def format_context(hits: list[dict]) -> str:
@@ -105,19 +140,49 @@ class BaseAgent:
                 continue
             for item in value:
                 if isinstance(item, EvidenceItem):
+                    item.source = clean_source(item.source)
                     ev = _norm(item.evidence)
+                    item.origin = "model"
                     item.verified = len(ev) >= 8 and any(
                         item.source == filename and ev in text for filename, text in sources
                     )
 
-    # ---- main entry ----
-    def run(self) -> BaseModel:
-        hits = self.gather_context()
-        if not hits:
-            return self.result_model(not_found=["No documents have been indexed for this project."])
+    # ---- merging ----
+    @staticmethod
+    def _merge(results: list[AgentResult]) -> AgentResult:
+        """Join batch results. Overlapping chunks can report one fact twice; keep the verified copy."""
+        if len(results) == 1:
+            return results[0]
+        merged = type(results[0])()
+        fields = [name for name in type(merged).model_fields if name not in ("not_found", "coverage")]
+        for field in fields:
+            kept: list[tuple[int, EvidenceItem]] = []
+            for number, result in enumerate(results):
+                for item in getattr(result, field):
+                    body = item.model_dump(exclude={"evidence", "source", "verified", "origin"})
+                    quote = (item.source, _norm(item.evidence))
+                    twin = next((i for i, (batch, other) in enumerate(kept) if batch != number and (
+                        (quote[1] and quote == (other.source, _norm(other.evidence)))
+                        or _norm(str(body)) == _norm(str(other.model_dump(
+                            exclude={"evidence", "source", "verified", "origin"}))))), None)
+                    if twin is None:
+                        kept.append((number, item))
+                    elif item.verified and not kept[twin][1].verified:
+                        kept[twin] = (number, item)
+            setattr(merged, field, [item for _, item in kept])
+        # One batch cannot say what the others lack, so only keep gaps that hold for all of them.
+        common = set.intersection(*({_norm(text) for text in r.not_found} for r in results))
+        merged.not_found = [text for text in results[0].not_found if _norm(text) in common]
+        merged.not_found += [f"No {field.replace('_', ' ')} found in the text that was read."
+                             for field in fields if not getattr(merged, field)]
+        return merged
 
-        context = self.format_context(hits)
-        prompt = self.build_prompt(context)
+    def add_rule_findings(self, result: AgentResult, rows: list[TaskRow]) -> None:
+        """Hook: add findings that code can read directly from task-list rows."""
+
+    # ---- main entry ----
+    def _run_batch(self, hits: list[dict]) -> AgentResult:
+        prompt = self.build_prompt(self.format_context(hits))
         error_note = ""
         for attempt in range(2):                       # one retry on bad JSON / schema mismatch
             raw = self.llm.generate(GROUNDING_RULES, prompt + error_note)
@@ -129,6 +194,26 @@ class BaseAgent:
                               "Reply again with ONLY valid JSON in the requested format.")
         else:
             raise AgentError(f"{self.name}: model did not return valid JSON after retry.")
-
         self._verify(result, hits)
+        return result
+
+    def run(self) -> AgentResult:
+        chunks = self.kb.chunks()
+        if not chunks:
+            return self.result_model(not_found=["No documents have been indexed for this project."])
+
+        batches = self.gather_batches(chunks)
+        results = []
+        for batch in batches:
+            pause = get_settings().insights_agent_pause_seconds
+            if results and pause > 0:
+                time.sleep(pause)
+            results.append(self._run_batch(batch))
+        result = self._merge(results)
+
+        rows = task_rows(chunks)
+        self.add_rule_findings(result, rows)
+        used = sum(len(batch) for batch in batches)
+        result.coverage = Coverage(chunks_used=used, chunks_total=len(chunks),
+                                   task_rows_checked=len(rows), partial=used < len(chunks))
         return result
