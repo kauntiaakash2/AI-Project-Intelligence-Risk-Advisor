@@ -14,6 +14,20 @@ class EvidenceItem(BaseModel):
     evidence: str = ""          # verbatim quote from the documents
     source: str = ""            # filename the quote came from
     verified: bool = False      # set by code, never by the model
+    origin: str = "model"       # "rule" when code found the item in a task list; set by code
+
+
+class Coverage(BaseModel):
+    """How much of the project the agent actually read. Set by code."""
+    chunks_used: int = 0
+    chunks_total: int = 0
+    task_rows_checked: int = 0  # task-list rows checked by rules, whatever the model read
+    partial: bool = False
+
+
+class AgentResult(BaseModel):
+    not_found: list[str] = Field(default_factory=list)
+    coverage: Optional[Coverage] = None
 
 
 def _norm_level(v: str) -> str:
@@ -41,13 +55,12 @@ class Responsibility(EvidenceItem):
     role_or_task: str
 
 
-class ScopeResult(BaseModel):
+class ScopeResult(AgentResult):
     goals: list[Goal] = Field(default_factory=list)
     milestones: list[Milestone] = Field(default_factory=list)
     deliverables: list[Deliverable] = Field(default_factory=list)
     out_of_scope: list[Goal] = Field(default_factory=list)
     responsibilities: list[Responsibility] = Field(default_factory=list)
-    not_found: list[str] = Field(default_factory=list)
 
 
 # ----- Risk & Forecast agent -----
@@ -58,15 +71,20 @@ class Risk(EvidenceItem):
     forecast: Optional[str] = None      # likely delivery impact if unaddressed
     suggested_mitigation: Optional[str] = None
 
+    @field_validator("category", mode="before")
+    @classmethod
+    def _cat(cls, v):
+        v = str(v).strip().lower()
+        return v if v in {"schedule", "dependency", "resource", "scope", "technical"} else "other"
+
     @field_validator("severity", mode="before")
     @classmethod
     def _sev(cls, v):
         return _norm_level(v)
 
 
-class RiskResult(BaseModel):
+class RiskResult(AgentResult):
     risks: list[Risk] = Field(default_factory=list)
-    not_found: list[str] = Field(default_factory=list)
 
 
 # ----- Blocker & Action Item agent -----
@@ -88,11 +106,10 @@ class PendingDecision(EvidenceItem):
     needs_input_from: Optional[str] = None
 
 
-class BlockerResult(BaseModel):
+class BlockerResult(AgentResult):
     action_items: list[ActionItem] = Field(default_factory=list)
     blockers: list[Blocker] = Field(default_factory=list)
     pending_decisions: list[PendingDecision] = Field(default_factory=list)
-    not_found: list[str] = Field(default_factory=list)
 
 
 # ----- Milestone 3 generated project documents -----
@@ -108,8 +125,7 @@ class RiskRegisterEntry(EvidenceItem):
     owner: Optional[str] = None
 
 
-class DocumentationResult(BaseModel):
+class DocumentationResult(AgentResult):
     user_stories: list[UserStory] = Field(default_factory=list)
     risk_register: list[RiskRegisterEntry] = Field(default_factory=list)
     action_items: list[ActionItem] = Field(default_factory=list)
-    not_found: list[str] = Field(default_factory=list)

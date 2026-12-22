@@ -56,6 +56,12 @@ class VectorStore:
             })
         return hits
 
+    def all_chunks(self) -> list[dict]:
+        data = self.col.get(include=["documents", "metadatas"])
+        chunks = [{"chunk_id": i, "text": text, "metadata": md}
+                  for i, text, md in zip(data["ids"], data["documents"], data["metadatas"])]
+        return sorted(chunks, key=lambda c: (c["metadata"]["filename"], c["metadata"]["chunk_index"]))
+
     def list_documents(self) -> list[dict]:
         data = self.col.get(include=["metadatas"])
         docs: dict[str, dict] = {}

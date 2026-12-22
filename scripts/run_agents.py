@@ -23,6 +23,11 @@ def summarize(result: dict) -> None:
                 for nf in items:
                     print(f"  not found: {nf}")
                 continue
+            if key == "coverage":
+                if items:
+                    print(f"  coverage: {items['chunks_used']} of {items['chunks_total']} chunks read"
+                          + (" (PARTIAL)" if items["partial"] else ""))
+                continue
             print(f"  {key}: {len(items)}")
             for it in items:
                 label = it.get("description") or it.get("name") or it.get("task") or it.get("person")

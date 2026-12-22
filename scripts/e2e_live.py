@@ -16,7 +16,7 @@ FILES = ("proposal.pdf", "srs.docx", "tasks.csv", "meeting_notes.txt")
 
 def evidence(sections):
     return [item for section in sections for items in section.values()
-            for item in items if isinstance(item, dict) and "verified" in item]
+            for item in items or [] if isinstance(item, dict) and "verified" in item]
 
 
 def run(client, project, samples, pause, model, report):
