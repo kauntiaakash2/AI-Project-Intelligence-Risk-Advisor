@@ -91,7 +91,7 @@ Environment variables override local dotenv values. The following runtime defaul
 | OPENAI_API_KEY | empty | Unused setting |
 | OPENAI_MODEL | gpt-4o-mini | Unused setting |
 
-The template also lists `GROQ_REASONING_EFFORT`, `GROQ_MAX_COMPLETION_TOKENS` and `GROQ_FALLBACK_MODEL`. These are reserved examples. The current Groq client sends JSON mode and does not read those options. A word budget cannot guarantee the provider's token budget.
+The template also lists `GROQ_REASONING_EFFORT`, `GROQ_MAX_COMPLETION_TOKENS` and `GROQ_FALLBACK_MODEL`. These are reserved examples. The current Groq client does not read those options. It sends JSON mode; if Groq rejects the reply as invalid JSON, it retries with low reasoning effort (gpt-oss models), then without JSON mode. A word budget cannot guarantee the provider's token budget.
 
 ## Security and operation
 

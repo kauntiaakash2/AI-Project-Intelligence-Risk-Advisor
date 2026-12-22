@@ -40,6 +40,11 @@ def _retry_after_seconds(exc: Exception) -> float | None:
         return None
 
 
+def _is_json_failure(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return "json_validate_failed" in message or "failed to validate json" in message
+
+
 def _with_retries(call, provider: str, model: str) -> str:
     """Retry transient errors up to three attempts, respecting Retry-After for rate limits."""
     last: Exception | None = None
@@ -71,7 +76,7 @@ def _with_retries(call, provider: str, model: str) -> str:
                     f"{provider} daily token limit reached for model {model}.{wait} "
                     "Use a model or provider with available quota if you need to continue now."
                 ) from exc
-            json_failure = "json_validate_failed" in message or "failed to validate json" in message
+            json_failure = _is_json_failure(exc)
             if attempt == 2 or not (json_failure or any(t in message for t in _TRANSIENT)):
                 break
             if json_failure:
@@ -81,8 +86,7 @@ def _with_retries(call, provider: str, model: str) -> str:
             if delay is None:
                 delay = (5, 20)[attempt]
             time.sleep(delay)
-    if last and ("json_validate_failed" in str(last).lower()
-                 or "failed to validate json" in str(last).lower()):
+    if last and _is_json_failure(last):
         raise AgentError(
             f"{provider} could not generate valid JSON for model {model} after 3 attempts. "
             "Try a different model or lower AGENT_MAX_CONTEXT_WORDS in .env."
@@ -98,14 +102,27 @@ class GroqClient:
         self.client, self.model = client, model
 
     def generate(self, system: str, prompt: str) -> str:
+        json_failures = 0
+
         def call() -> str:
-            resp = self.client.chat.completions.create(
-                model=self.model,
-                temperature=0,
-                response_format={"type": "json_object"},   # JSON mode: prompt already says "JSON"
-                messages=[{"role": "system", "content": system},
-                          {"role": "user", "content": prompt}],
-            )
+            nonlocal json_failures
+            # Repeating an identical request at temperature 0 tends to repeat the same bad reply,
+            # so vary it: first less reasoning, then no JSON mode (the caller parses and validates).
+            options: dict = {"temperature": 0.2 if json_failures else 0}
+            if json_failures < 2:
+                options["response_format"] = {"type": "json_object"}   # the prompt already says "JSON"
+            if json_failures and "gpt-oss" in self.model:
+                options["extra_body"] = {"reasoning_effort": "low"}
+            try:
+                resp = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[{"role": "system", "content": system},
+                              {"role": "user", "content": prompt}],
+                    **options,
+                )
+            except Exception as exc:
+                json_failures += _is_json_failure(exc)
+                raise
             return resp.choices[0].message.content or ""
         return _with_retries(call, "Groq", self.model)
 
