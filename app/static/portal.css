@@ -259,7 +259,6 @@
     .radar-legend,
     .weighted-points,
     .dimension-head small,
-    .penalty-line small,
     .health-evidence p,
     .health-evidence li,
     .health-evidence blockquote
@@ -273,7 +272,6 @@
   :is(
     .scope-line,
     .dimension-row,
-    .penalty-line,
     .finding-row,
     .score-key-row,
     .health-evidence details,
@@ -854,7 +852,6 @@
   line-height: 1.45;
 }
 .score-detail strong { color: var(--ink-primary); }
-@media (max-width: 480px) { .radar-label { font-size: 14px; } }
 .supporting-measures { margin-top: 22px; }
 .supporting-measures h4 { margin: 0 0 4px; font-size: .95rem; }
 .supporting-measures .scope-line small { display: block; color: var(--ink-muted); }
@@ -882,7 +879,7 @@
 .radar-label.is-scored { fill: var(--ink-primary); font-weight: 600; }
 .radar-label.is-selected { fill: white; }
 .radar-label:focus-visible { outline: 2px solid var(--actual); outline-offset: 3px; }
-@media (max-width: 480px) { .radar-label { font-size: 14px; } }
+@media (max-width: 480px) { .radar-label { font-size: 14px; } .score-detail { min-height: 12.6rem; } }
 .radar-tooltip {
   position: absolute;
   z-index: 2;

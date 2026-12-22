@@ -167,7 +167,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The repository suite passed 149 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+The repository suite passed 157 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 
@@ -183,9 +183,9 @@ curl -X POST http://127.0.0.1:8000/projects/demo/ask \
   -d '{"question":"What are our biggest risks?","history":[]}'
 ```
 
-The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. It counts only findings whose evidence quote was verified. A project has no score when any dimension lacks usable evidence, for example when an agent returned only unverified findings. Each result states its confidence. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
+The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. Timeline and blockers combine the task list (70 points) with other verified findings (30 points). It counts only findings whose evidence quote was verified. A project has no score when any dimension lacks usable evidence, for example when an agent returned only unverified findings. Each result states its confidence. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
 
-The Health page shows how each dimension was calculated and compares it with one planning target of 75. Its radar adds up to five supporting measures: planned dates, due work closed, unblocked work, task ownership and evidence quality. The first four come from the task list, so they appear only when one is uploaded. When a task list is uploaded, a heat map also counts open, blocked, overdue, soon-due and unowned tasks by workstream or owner. Supporting measures **do not change the score**, and the target is an internal planning threshold, not an industry average.
+The Health page shows how each dimension was calculated and compares it with one planning target of 75. Its radar adds up to five supporting measures: planned dates, due work closed, finished on time, task ownership and evidence quality. The first four come from the task list, so they appear only when one is uploaded. When a task list is uploaded, a heat map also counts open, blocked, overdue, soon-due and unowned tasks by workstream or owner. Supporting measures **do not change the score**, and the target is an internal planning threshold, not an industry average.
 
 Provider errors explain invalid API keys, repeated JSON validation failures and daily token limits. Daily token limits stop immediately rather than retrying; continuing requires available provider quota. Health calculation runs the analysis agents and also consumes model quota.
 

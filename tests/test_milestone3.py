@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
-from app.agents.health import open_tasks, score_project_health, supporting_measures
+from app.agents.health import _in_task_list, open_tasks, score_project_health, supporting_measures
 from app.agents.task_rows import TaskRow, task_rows
 from app.main import app
 from app.rag.pipeline import KnowledgeBase
@@ -58,7 +58,7 @@ def test_health_score_uses_only_verified_findings_and_explains_formula():
 
     result = score_project_health(analysis)
 
-    assert result["score"] == 70  # (75 + 70 + 65) / 3
+    assert result["score"] == 80  # (75 + 85 + 81) / 3
     assert result["dimensions"]["timeline_risk"]["verified_risks"] == 1
     assert result["dimensions"]["blockers"]["verified_blockers"] == 1
     assert "heuristic" in result["method"]
@@ -78,14 +78,54 @@ def test_open_tasks_carry_the_problems_shown_on_the_heat_map():
         ("T-3", "WS-1", "Bo", [])]
 
 
+def test_combined_score_uses_the_task_list_and_the_notes_without_counting_twice():
+    today = dt.date(2026, 2, 1)
+    rows = [TaskRow("t.csv", "", f"Job {i}", "Ana", "2026-01-01" if i < 2 else "2026-03-01", i < 1, False, id=f"T-{i}")
+            for i in range(10)]
+    high = {"verified": True, "severity": "high", "category": "schedule"}
+    analysis = {
+        "scope": {"goals": [{"verified": True}]},
+        "risks": {"risks": [{**high, "description": "Supplier is slow"}, {**high, "description": "T-1 is late"},
+                            {**high, "description": "2 items are overdue"}, {**high, "description": "x", "origin": "rule"}]},
+        "blockers": {"blockers": [{"verified": True, "description": "T-0 waits for legal"},
+                                  {"verified": True, "description": "No test site"}], "pending_decisions": []}}
+    found = score_project_health(analysis, rows, today)["dimensions"]
+    assert found["timeline_risk"]["tasks"] == {"points": 56.0, "max": 70, "clear": 8, "open": 10}
+    assert found["timeline_risk"]["notes"]["counted"] == {"high": 1, "medium": 0, "low": 0}
+    assert found["timeline_risk"]["score"] == 82                 # 56 + 30 * 0.85
+    assert found["blockers"]["score"] == 88 and found["blockers"]["notes"]["already_counted"] == 1   # 63 + 25.5
+    many = {**analysis, "risks": {"risks": [{**high, "description": "Supplier"}] * 20}}
+    assert score_project_health(many, rows, today)["dimensions"]["timeline_risk"]["score"] == 57
+
+
+@pytest.mark.parametrize("text,known", [
+    ("11 baseline items are overdue", True), ("baseline-overdue items: **11**", True), ("8 blocked tasks remain", True),
+    ("T-0 waits for legal", True), ("Vendor blocked since 5 January", False), ("Testing is overdue by 2 weeks", False)])
+def test_totals_and_named_tasks_are_already_counted(text, known):
+    row = TaskRow("t.csv", "", "Job 0", "Ana", "2026-01-01", True, False, id="T-0")
+    word = "blocked" if "blocked" in text or "T-0" in text else "overdue"
+    assert _in_task_list({"evidence": text}, [row], word) is known
+
+
+def test_task_list_scores_a_partly_read_project_without_findings():
+    part = {"coverage": {"partial": True, "chunks_used": 1, "chunks_total": 9}}
+    analysis = {"scope": {"goals": [{"verified": True}], **part}, "risks": {"risks": [], **part},
+                "blockers": {"blockers": [], "pending_decisions": [], **part}}
+    row = TaskRow("t.csv", "", "Job", "Ana", "2026-03-01", False, False)
+    result = score_project_health(analysis, [row], dt.date(2026, 2, 1))
+    assert result["dimensions"]["blockers"]["score"] == 100 and result["confidence"] == "low"
+    row.tracked = False                                          # no status column: not usable for scoring
+    assert score_project_health(analysis, [row], dt.date(2026, 2, 1))["score"] is None
+
+
 def test_supporting_measures_come_from_the_task_list_and_quotes():
-    rows = [TaskRow("t.csv", "", "a", "Ana", "2026-01-01", False, True),
+    rows = [TaskRow("t.csv", "", "a", "Ana", "2026-01-01", False, True, completed="2026-01-05"),
             TaskRow("t.csv", "", "b", "", "2026-01-02", True, False),
             TaskRow("t.csv", "", "c", "Bo", None, False, False)]
     analysis = {"scope": {"goals": [{"verified": True}, {"verified": False}]}}
     found = {m["key"]: (m["count"], m["total"], m["score"])
              for m in supporting_measures(analysis, rows, dt.date(2026, 2, 1))}
-    assert found == {"planned_dates": (1, 2, 50), "due_work_closed": (1, 2, 50), "unblocked_work": (1, 2, 50),
+    assert found == {"planned_dates": (1, 2, 50), "due_work_closed": (1, 2, 50), "finished_on_time": (0, 1, 0),
                      "task_ownership": (1, 2, 50), "evidence_quality": (1, 2, 50)}
     assert supporting_measures({}, [], dt.date(2026, 2, 1)) == []
 

@@ -258,7 +258,7 @@ def test_partial_reading_needs_findings_and_lowers_confidence():
 def test_timeline_leaves_out_scope_and_technical_risks():
     risks = [{"verified": True, "severity": "high", "category": c} for c in ("technical", "scope", "other")]
     timeline = score_project_health(_analysis(risks, **FULL))["dimensions"]["timeline_risk"]
-    assert timeline["score"] == 70 and len(timeline["unscored_risks"]) == 2
+    assert timeline["score"] == 85 and len(timeline["unscored_risks"]) == 2
 
 
 # ---- 3. chat ----

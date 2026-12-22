@@ -145,9 +145,9 @@ const guides = {
     "Read the health score",
     "The general score averages three dimensions. Without verified scope evidence, there’s no score yet.",
     "Scope and timeline",
-    "Goals, milestones, deliverables and responsibilities each earn 25 points when verified. Timeline starts at 100 and loses 30, 15 or 5 points for each verified high, medium or low risk.",
+    "Goals, milestones, deliverables and responsibilities each earn 25 points when verified. Timeline gives up to 70 points for open tasks that are not overdue. Risks found elsewhere reduce the other 30.",
     "Blockers and decisions",
-    "Each verified blocker costs 25 points and each pending decision costs 10, starting from 100. Scores stop at zero. Treat the result as a review aid.",
+    "Blocker health gives up to 70 points for open tasks that are not blocked. Extra blockers and pending decisions reduce the other 30. Treat the result as a review aid.",
   ],
   dashboard: [
     "Plan the next review",
