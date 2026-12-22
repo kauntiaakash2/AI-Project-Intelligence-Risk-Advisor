@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from pathlib import Path
 
 from app.models import Section
@@ -22,6 +23,7 @@ def parse_pdf(path: Path) -> tuple[list[Section], dict]:
             n_pages = len(pdf.pages)
             for i, page in enumerate(pdf.pages, start=1):
                 text = (page.extract_text() or "").strip()
+                text = re.sub(r"\(cid:\d+\)", "\u2022", text)      # unmapped glyphs, usually bullets
                 if not text:
                     warnings.append(f"Page {i} has no extractable text (scanned image?)")
                     continue

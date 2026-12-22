@@ -46,7 +46,7 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
                               if turn["role"] == "user"), "")
     search = f"{previous_question} {question}" if previous_question else question
     settings = get_settings()
-    hits = kb.retrieve(search, settings.agent_k_per_query)
+    hits = kb.retrieve(search, settings.assistant_k)
     if not hits:
         return {"answer": "I couldn't find relevant uploaded documents for this question.",
                 "citations": [], "grounded": False, "claims": [], "dropped_claims": 0}

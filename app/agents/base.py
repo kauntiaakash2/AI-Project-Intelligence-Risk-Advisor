@@ -65,10 +65,10 @@ class BaseAgent:
         self.today = today or dt.date.today()
 
     # ---- retrieval ----
-    def _ranked(self) -> list[dict]:
+    def _ranked(self, k: int | None = None) -> list[dict]:
         seen: dict[str, dict] = {}
         for q in self.queries:
-            for hit in self.kb.retrieve(q, self.k):
+            for hit in self.kb.retrieve(q, k or self.k):
                 current = seen.get(hit["chunk_id"])
                 if current is None or hit["score"] > current["score"]:
                     seen[hit["chunk_id"]] = hit
@@ -99,10 +99,9 @@ class BaseAgent:
         return kept
 
     def gather_batches(self, chunks: list[dict]) -> list[list[dict]]:
-        """Best matches first, then every other chunk, in up to AGENT_MAX_BATCHES prompts."""
-        ranked = self._ranked()
-        ids = {hit["chunk_id"] for hit in ranked}
-        remaining = ranked + [chunk for chunk in chunks if chunk["chunk_id"] not in ids]
+        """Best matches first, then every other chunk by relevance, in up to AGENT_MAX_BATCHES prompts."""
+        remaining = list({hit["chunk_id"]: hit for hit in
+                          [*self._ranked(), *self._ranked(len(chunks)), *chunks]}.values())
         batches = []
         while remaining and len(batches) < max(1, get_settings().agent_max_batches):
             batch, remaining = self._take(remaining)

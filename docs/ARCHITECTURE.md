@@ -50,7 +50,7 @@ Oversized uploads return HTTP 413 and the partial file is removed. Uploaded file
 
 | Decision | Choice | Reason |
 |---|---|---|
-| Chunk size | 200 words, 30-word overlap | Fits one idea per chunk; overlap prevents cutting a sentence's context |
+| Chunk size | 120 words, 20-word overlap | Mostly fits the 256-token limit of the embedding model; overlap prevents cutting a sentence's context |
 | Chunk boundaries | Paragraph-aware; CSV rows never split | Rows lose meaning if cut |
 | Embedding model | `all-MiniLM-L6-v2` (local, 384-d) | Free, offline after first download, good enough for English project docs |
 | Fallback embedder | Hash embedder (`EMBEDDING_BACKEND=hash`) | Offline tests only |
