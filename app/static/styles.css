@@ -560,47 +560,6 @@ body {
   padding: 2px 8px;
 }
 
-.dropzone {
-  border: 2px dashed var(--accent-border);
-  background: #FFF9F7;
-  border-radius: var(--radius-md);
-  padding: 26px 18px;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.dropzone.is-dragover,
-.dropzone:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.dropzone-icon {
-  width: 40px;
-  height: 40px;
-  margin: 0 auto 8px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 1.4rem;
-  font-weight: 700;
-  line-height: 40px;
-}
-
-.dropzone-title {
-  margin: 0 0 4px;
-  font-weight: 700;
-  font-size: 0.94rem;
-}
-
-.dropzone-hint {
-  margin: 0 0 12px;
-  font-size: 0.8rem;
-  color: var(--ink-muted);
-}
-
 .upload-log {
   list-style: none;
   margin: 12px 0 0;
@@ -1073,13 +1032,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .corner-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid #dce6f2; color: #3b6cb4; }
 .workspace-grid { gap: 20px; align-items: stretch; }
 .upload-panel, .documents-panel { min-height: 380px; }
-.dropzone { display: flex; align-items: center; justify-content: center; flex-direction: column; min-height: 220px;
-  padding: 22px; background: #f5f9fe; border: 1px dashed #aac7ea; border-radius: 15px; }
-.dropzone:hover { background: #edf5ff; border-color: #6e9cdc; }
-.dropzone-symbol { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 12px; border-radius: 13px;
-  background: #e2eeff; color: #2862bd; font-size: 1.8rem; line-height: 1; }
-.dropzone strong { font-size: .98rem; }
-.dropzone > span { color: var(--ink-muted); font-size: .81rem; margin: 3px 0 16px; }
 .doc-count-line { display: flex; align-items: baseline; gap: 10px; padding: 2px 0 18px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .doc-count-line #docCountBadge { font-size: 2.6rem; line-height: 1; font-weight: 540; letter-spacing: -.06em; color: #1e55b2; }
 .doc-count-line span:last-child { color: var(--ink-muted); font-size: .84rem; }

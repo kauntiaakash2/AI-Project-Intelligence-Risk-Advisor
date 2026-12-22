@@ -11,6 +11,8 @@ Commit the generated JS and CSS assets with the source. The dashboard page loads
 
 [MagicBento](https://reactbits.dev/components/magic-bento) uses the React Bits JavaScript and CSS variant with a wider minimum cell for score labels, dashboard animation replay, and reduced-motion adjustments. Third-party notices are in [dashboard-licenses.txt](../../app/static/assets/dashboard-licenses.txt).
 
+The workspace entry renders the upload box, adapted from the Aceternity UI File Upload component. `portal.js` mounts it and still sends the files. `file-upload.css` compiles its Tailwind utilities under `#fileUpload`, so they cannot affect the rest of the portal. Third-party notices are in [workspace-licenses.txt](../../app/static/assets/workspace-licenses.txt).
+
 The profile entry renders the developer card on the home and About pages. The entire card links to the portfolio.
 
 The scroll entry loads after landing.js on public pages. It eases wheel input, leaves touch scrolling native and disables smoothing for reduced motion. The Lenis license ships alongside the bundle.

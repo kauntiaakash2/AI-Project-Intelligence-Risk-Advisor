@@ -305,18 +305,6 @@
 }
 
 /* Workspace */
-.dropzone {
-  background: #ffffff05;
-  border-color: #769cff80;
-}
-.dropzone:is(:hover, .is-dragover) {
-  border-color: #b8d2ff;
-  background-color: #1c2b54;
-}
-.dropzone-symbol {
-  background: #ffffff10;
-  color: white;
-}
 .llm-field input,
 .llm-field select {
   background: #0a0e1c;
@@ -680,9 +668,6 @@
 .portal-page .upload-panel {
   display: flex;
   flex-direction: column;
-}
-.upload-panel .dropzone {
-  flex: 1;
 }
 .agent-card p {
   min-height: 3em;

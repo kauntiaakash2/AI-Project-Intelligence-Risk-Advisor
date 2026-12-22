@@ -21,6 +21,10 @@ def test_empty_dashboard_and_navigation(monkeypatch):
     assert 'href="assets/dashboard.css"' in page
     assert "mountDashboardBento" in client.get("/assets/dashboard.js").text
     assert ".magic-bento" in client.get("/assets/dashboard.css").text
+    page = client.get("/workspace.html").text
+    assert page.index('src="assets/workspace.js"') < page.index('src="portal.js"')
+    assert "mountFileUpload" in client.get("/assets/workspace.js").text
+    assert "#fileUpload" in client.get("/assets/workspace.css").text
     js = client.get("/portal.js").text
     for source in (landing, js):
         nav = source.split('<nav class="primary-nav"', 1)[1].split("</nav>", 1)[0]
