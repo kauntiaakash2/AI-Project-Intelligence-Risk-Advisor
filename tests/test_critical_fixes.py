@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from app.agents.assistant import answer_question
+from app.agents.base import quotes_row
 from app.agents.blocker_agent import BlockerAgent
+from app.agents.documentation_agent import DocumentationAgent
 from app.agents.health import score_project_health
 from app.agents.risk_agent import RiskAgent
 from app.agents.scope_agent import ScopeAgent
@@ -189,6 +191,30 @@ def test_copied_register_lines_are_reported_once_and_named(tmp_path):
     assert [b.description for b in result.blockers] == [
         "Finance has not signed the rules for Build export", "Build export: T-1: Blocked", "Verify export: Awaiting approval"]
     assert result.action_items == []
+
+
+def test_quote_may_skip_cells_of_one_task_row_only():
+    text = "Task: Build search | Owner: Ana | Status: Done\nTask: Build login | Owner: Raj | Status: Blocked"
+    assert quotes_row("Task: Build search | Status: Done", text)
+    assert quotes_row("Task: Build login | [...] | Status: Blocked", text)
+    assert not quotes_row("Task: Build search | Status: Blocked", text)       # cells from two rows
+    assert not quotes_row("Status: Done | Task: Build search", text)          # wrong order
+    assert not quotes_row("Task: Build | Status: Done", text)                 # part of a cell
+    assert not quotes_row("Status: Done", text)
+
+
+def test_drafts_list_tasks_that_need_action_and_blockers_use_the_task_owner(tmp_path):
+    kb = index(tmp_path, "drafts", t_csv=(
+        "Task_ID,Task,Owner,Due,Status\nT-1,Build export,Ana,2099-01-01,Blocked\nT-2,Build login,,2099-01-01,Not Started\n"
+        "T-3,Build menu,Raj,2099-01-01,In Progress\nT-4,Old work,,2020-01-01,Done\n"), n_txt="T-1: Blocked")
+    drafts = DocumentationAgent(kb, FakeLLM("{}"), today=TODAY).run()
+    assert [(a.task, a.owner, a.status) for a in drafts.action_items] == [
+        ("Build export", "Ana", "blocked"), ("Build login", None, None)]
+    assert not any("action items" in text for text in drafts.not_found)
+    reply = {"blockers": [{"description": "T-1: Blocked", "affected_work": "Wrong task",
+                           "evidence": "T-1: Blocked", "source": "n.txt"}]}
+    blocker, = BlockerAgent(kb, FakeLLM(json.dumps(reply)), today=TODAY).run().blockers
+    assert (blocker.affected_work, blocker.owner) == ("Build export", "Ana")
 
 
 # ---- 2. health ----

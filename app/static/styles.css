@@ -1801,7 +1801,7 @@ footer.site-footer {
   grid-template-columns: 140px 1fr auto;
   gap: 12px;
   align-items: center;
-  padding: 10px 0;
+  padding: 14px 0;
   font-size: .83rem;
 }
 .finding-head > span { padding-left: 16px; }
@@ -1815,10 +1815,14 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
   .finding-head { grid-template-columns: 1fr auto; gap: 6px; }
   .finding-track { grid-area: 2 / 1 / 3 / -1; }
 }
-.source-file summary { display: block; }
+.source-file summary { display: block; padding: 6px 0; }
 .source-file .portal-chart-head span::before { content: "›"; display: inline-block; margin-right: 8px; font-weight: 700; }
 .source-file[open] .portal-chart-head span::before { transform: rotate(90deg); }
-.source-file .scope-line { padding: 4px 10px; }
+.source-file .scope-line { padding: 8px 2px; }
+.finding-list { max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: auto; padding: 4px 8px 4px 0; }
+.source-file .finding-list .item-card { margin-bottom: 12px; overflow-wrap: anywhere; }
+.source-file .item-card-top { flex-wrap: wrap; }
+.finding-row summary:hover, .source-file summary:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 .source-file[open] { padding-bottom: 10px; }
 
 .upload-group + .upload-group { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }

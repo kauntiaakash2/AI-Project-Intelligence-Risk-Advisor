@@ -35,7 +35,7 @@ Offline tests use isolated indexes, hash embeddings and scripted model responses
 | Milestone 2 run 1 | Groq, model unrecorded | 18 of 19 (95%), 0 of 27 unverified quotes |
 | Milestone 2 run 2 | Groq, model unrecorded | 18 of 19 (95%), 0 of 33 unverified quotes |
 | Milestone 2 run 3 | Groq, model unrecorded | 18 of 19 (95%), 0 of 22 unverified quotes |
-| Repository tests | Scripted doubles and deterministic checks | 143 passed |
+| Repository tests | Scripted doubles and deterministic checks | 145 passed |
 | Milestone 3 assistant | `openai/gpt-oss-120b` | 14 of 14 on the samples; 8 of 8 on a large fictional programme |
 | Document drafts | `openai/gpt-oss-120b` | User stories 0 of 4, risks 1 of 3, action items 3 of 3, before the prompt was rewritten |
 | Milestone 4 end-to-end | Not run live | Automated flow only |

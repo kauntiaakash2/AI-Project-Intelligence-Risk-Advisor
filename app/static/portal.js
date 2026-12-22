@@ -1250,13 +1250,30 @@ function planningChart(analysis) {
   return panel;
 }
 
+/* A scrolling list keeps the other rows in reach when a long group is open. */
+function findingList(label) {
+  const list = node("div", "finding-list");
+  list.tabIndex = 0;
+  list.setAttribute("role", "region");
+  list.setAttribute("aria-label", `${label} findings`);
+  return list;
+}
+
+function openOneAtATime(panel, selector) {
+  const groups = [...panel.querySelectorAll(selector)].filter(group => group.tagName === "DETAILS");
+  groups.forEach(group => group.addEventListener("toggle", () => {
+    if (group.open) groups.forEach(other => { if (other !== group) other.open = false; });
+  }));
+}
+
 function sourceChart(documents, groups) {
   const names = new Map();
   documents.forEach(({ filename }) => names.set(filename, (names.get(filename) || 0) + 1));
   const counts = new Map();
   let unmatched = 0;
-  for (const { label, items } of groups) {
-    for (const { source } of verified(items)) {
+  for (const { label, items, render } of groups) {
+    for (const item of verified(items)) {
+      const { source } = item;
       if (!names.has(source)) {
         unmatched++;
         continue;
@@ -1264,12 +1281,13 @@ function sourceChart(documents, groups) {
       if (!counts.has(source)) counts.set(source, { total: 0, categories: new Map() });
       const record = counts.get(source);
       record.total++;
-      record.categories.set(label, (record.categories.get(label) || 0) + 1);
+      if (!record.categories.has(label)) record.categories.set(label, []);
+      record.categories.get(label).push(render(item));
     }
   }
   const cited = counts.size;
   const panel = chartPanel("Evidence by document",
-    `${cited} of ${names.size} filenames cited. Open a cited file to see verified counts by category.`, "source-chart");
+    `${cited} of ${names.size} filenames cited. Open a file to read the verified findings that quote it.`, "source-chart");
   const total = name => counts.get(name)?.total || 0;
   const rows = [...names.keys()].sort((a, b) => total(b) - total(a));
   const max = total(rows[0]);
@@ -1288,14 +1306,17 @@ function sourceChart(documents, groups) {
     const header = node("summary");
     header.appendChild(bar);
     file.appendChild(header);
-    record.categories.forEach((count, category) => {
+    const list = findingList(label);
+    record.categories.forEach((cards, category) => {
       const line = node("div", "scope-line");
-      line.append(node("span", "", category), node("strong", "", count));
-      file.appendChild(line);
+      line.append(node("span", "", category), node("strong", "", cards.length));
+      list.append(line, ...cards);
     });
+    file.appendChild(list);
     parent.appendChild(file);
   });
   if (rows.length > 5) panel.appendChild(more);
+  openOneAtATime(panel, ".source-file");
   if (unmatched) panel.appendChild(node("p", "chart-note", `Findings without a matching source · ${unmatched}`));
   return panel;
 }
@@ -1338,7 +1359,11 @@ function documentBreakdown(data, container) {
     header.append(node("span", "", label), track, node("strong", "", `${count} / ${items.length}`));
     header.setAttribute("aria-label", `${label}, ${count} verified of ${items.length}`);
     row.appendChild(header);
-    items.forEach(item => row.appendChild(render(item)));
+    if (items.length) {
+      const list = findingList(label);
+      items.forEach(item => list.appendChild(render(item)));
+      row.appendChild(list);
+    }
     breakdown.appendChild(row);
   });
   const missing = analysisAgents.flatMap(agent => analysis[agent]?.not_found || []);
@@ -1350,6 +1375,7 @@ function documentBreakdown(data, container) {
     details.appendChild(list);
     breakdown.appendChild(details);
   }
+  openOneAtATime(breakdown, ".finding-row");
   container.appendChild(charts);
   if (data.score === null) {
     charts.appendChild(sources);
