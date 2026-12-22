@@ -306,7 +306,7 @@ function renderDocumentDetails(container, documents) {
 // Large projects can exceed the reading limit. Say so instead of implying a full review.
 let coverageEvents;
 
-/* A corner pop-up for partly read documents. It closes to a small button, so the warning stays available. */
+/* A corner dot for partly read documents. Selecting it opens the details; it never opens by itself. */
 function showCoverage(results) {
   document.querySelector(".coverage-toast")?.remove();
   coverageEvents?.abort();
@@ -314,11 +314,12 @@ function showCoverage(results) {
   const { signal } = coverageEvents;
   const partial = results.filter(([, result]) => result?.coverage?.partial);
   if (!partial.length) return;
-  const key = `coverage-seen:${partial.map(([label, { coverage }]) => `${label} ${coverage.chunks_used}/${coverage.chunks_total}`).join()}`;
   const toast = node("aside", "coverage-toast");
   toast.setAttribute("aria-label", "Reading coverage");
-  const opener = node("button", "coverage-opener", "Partial results");
+  const opener = node("button", "coverage-opener");
   opener.type = "button";
+  opener.title = "Only part of the documents was read";
+  opener.setAttribute("aria-label", "Only part of the documents was read. Show details");
   const card = node("div", "coverage-card");
   card.setAttribute("role", "status");
   const close = node("button", "coverage-close", "×");
@@ -337,14 +338,10 @@ function showCoverage(results) {
   if (rows) card.appendChild(node("p", "", `All ${rows} task-list rows were read for status, owner and due date.`));
   card.appendChild(node("p", "", "To read more, raise AGENT_MAX_BATCHES in .env."));
 
-  let timer;
   const setOpen = open => {
-    clearTimeout(timer);
     card.hidden = !open;
     opener.hidden = open;
-    if (!open) sessionStorage.setItem(key, "1");
   };
-  const closeLater = () => { clearTimeout(timer); timer = setTimeout(() => setOpen(false), 2000); };
   close.addEventListener("click", () => { setOpen(false); opener.focus(); });
   opener.addEventListener("click", () => { setOpen(true); close.focus(); });
   document.addEventListener("pointerdown", event => {
@@ -360,15 +357,7 @@ function showCoverage(results) {
   }, { signal });
   toast.append(card, opener);
   document.body.appendChild(toast);
-  const seen = sessionStorage.getItem(key);
-  setOpen(!seen);
-  if (!seen) {
-    closeLater();
-    // Never close it while someone is reading.
-    card.addEventListener("pointerenter", () => clearTimeout(timer));
-    card.addEventListener("focusin", () => clearTimeout(timer));
-    card.addEventListener("pointerleave", () => { if (!card.hidden) closeLater(); });
-  }
+  setOpen(false);
 }
 
 function showAnalysisCoverage(analysis) {
