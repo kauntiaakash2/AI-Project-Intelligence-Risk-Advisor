@@ -170,7 +170,7 @@ def _analyse_and_save(kb, llm, *, refresh, documents):
     options = {"pause": get_settings().insights_agent_pause_seconds} if refresh else {}
     analysis = run_agents(kb, llm, **options)
     if documents:
-        save_analysis(kb.project_id, documents, analysis, llm)
+        save_analysis(kb.project_id, documents, analysis, llm, task_rows(kb.chunks()))
     return analysis
 
 
@@ -223,7 +223,7 @@ def project_health_score(project_id: ProjectId):
     try:
         # Keep the document breakdown and the score tied to the same analysis.
         analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
-        return {**score_project_health(analysis),
+        return {**score_project_health(analysis, rows, today),
                 "measures": supporting_measures(analysis, rows, today), "open_tasks": open_tasks(rows, today),
                 "documents": documents, "analysis": analysis}
     except LLMConfigError as exc:

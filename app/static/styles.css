@@ -1218,27 +1218,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .dimension-foot { color: #272e42; font-size: .82rem; line-height: 1.5; }
 .scope-coverage-panel .scope-line { padding-block: 11px; }
 .verified-field { color: #087054; }
-.penalty-line {
-  display: grid;
-  grid-template-columns: minmax(126px, 1fr) 58px 1.5fr minmax(52px, auto);
-  align-items: center;
-  gap: 10px;
-  padding: 9px 0;
-  font-size: .82rem;
-}
-.penalty-line small { color: #565c70; font-size: .78rem; }
-.penalty-line strong { text-align: right; }
-.penalty-line .portal-chart-track { margin: 0; }
-.penalty-line:nth-of-type(1) { --series: #ee706a; }
-.penalty-line:nth-of-type(2) { --series: #e9a340; }
-.penalty-line:nth-of-type(3) { --series: #21ad87; }
-.penalty-line:nth-of-type(n+4) { --series: #8764f7; }
-.penalty-line:nth-of-type(4) { border-top: 1px solid #eaecf2; }
-.deduction-panel { container-type: inline-size; }
-@container (max-width: 360px) {
-  .penalty-line { grid-template-columns: 1fr auto auto; gap: 5px 10px; }
-  .penalty-line .portal-chart-track { grid-area: 2 / 1 / 3 / -1; }
-}
 .health-evidence { margin-top: 20px; }
 .health-evidence details { border-top: 1px solid #e4ebf4; padding: 15px 0; }
 .health-evidence summary { cursor: pointer; font-weight: 700; font-size: .9rem; }

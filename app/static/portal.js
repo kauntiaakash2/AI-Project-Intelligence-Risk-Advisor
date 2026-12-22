@@ -1042,7 +1042,7 @@ function initConversation() {
 
 /* The three scored dimensions, with related supporting measures beside them. */
 const radarOrder = ["scope_clarity", "planned_dates", "timeline_risk", "due_work_closed",
-  "blockers", "unblocked_work", "task_ownership", "evidence_quality"];
+  "finished_on_time", "blockers", "task_ownership", "evidence_quality"];
 
 function radarAxes(data) {
   const axes = new Map((data.measures || []).map(item => [item.key, item]));
@@ -1294,14 +1294,21 @@ function scoreSteps(key, dim) {
     return [`${found.length} of 4 sections verified × 25 = ${dim.score}`,
       `Found: ${found.join(", ")}`];
   }
-  const counts = dim.severity_counts;
-  const losses = key === "timeline_risk"
-    ? [[counts.high, "high risk", 30], [counts.medium, "moderate risk", 15], [counts.low, "low risk", 5]]
-    : [[dim.verified_blockers, "blocker", 25], [dim.verified_pending_decisions, "pending decision", 10]];
-  const lost = losses.reduce((sum, [count, , rate]) => sum + count * rate, 0);
-  return ["Starts at 100",
-    ...losses.filter(([count]) => count).map(([count, word, rate]) => `${plural(count, word)} × ${rate} = −${count * rate}`),
-    lost > 100 ? `100 − ${lost} is below zero, so it stops at 0` : `100 − ${lost} = ${dim.score}`];
+  const { tasks, notes } = dim;
+  const kinds = key === "timeline_risk" ? [["high", "high risk", 15], ["medium", "moderate risk", 8], ["low", "low risk", 3]]
+    : [["blocker", "blocker", 15], ["decision", "pending decision", 5]];
+  const found = kinds.filter(([kind]) => notes.counted[kind])
+    .map(([kind, word, rate]) => `${plural(notes.counted[kind], word)} (−${rate}% each)`);
+  const steps = [];
+  if (tasks) {
+    const state = key === "timeline_risk" ? "not overdue" : "not blocked";
+    steps.push(tasks.open ? `Task list: ${tasks.clear} of ${tasks.open} open tasks ${state} = ${tasks.points} of ${tasks.max}`
+      : `Task list: no open tasks = ${tasks.points} of ${tasks.max}`);
+  }
+  steps.push(`Notes: ${found.length ? found.join(", ") : "nothing extra found"} = ${notes.points} of ${notes.max}`);
+  if (notes.already_counted) steps.push(`${plural(notes.already_counted, "finding")} already counted in the task list`);
+  if (tasks) steps.push(`${tasks.points} + ${notes.points} = ${Number((tasks.points + notes.points).toFixed(1))}, rounded to ${dim.score}`);
+  return steps;
 }
 
 function scoreComposition(dimensions) {
@@ -1656,26 +1663,12 @@ function buildHealthReport(data, container) {
     coverage.appendChild(line);
   });
 
-  const counts = data.dimensions.timeline_risk.severity_counts;
-  const total = counts.high + counts.medium + counts.low;
-  const deductions = chartPanel("Delivery deductions",
-    `${total} verified schedule risk${total === 1 ? "" : "s"} · Each dimension starts at 100 and stops at zero.`, "deduction-panel");
-  const { verified_blockers, verified_pending_decisions } = data.dimensions.blockers;
-  const rows = [["High risks", counts.high, 30], ["Moderate risks", counts.medium, 15],
-    ["Low risks", counts.low, 5], ["Blockers", verified_blockers, 25],
-    ["Pending decisions", verified_pending_decisions, 10]];
-  rows.forEach(([label, count, rate]) => {
-    const line = node("div", "penalty-line");
-    const points = count * rate;
-    const track = node("div", "portal-chart-track");
-    const fill = node("span", "portal-chart-fill");
-    fill.style.width = `${Math.min(points, 100)}%`;
-    track.appendChild(fill);
-    line.append(node("span", "", label), node("small", "", `${count} × ${rate}`), track,
-      node("strong", "", `${points} pts`));
-    deductions.appendChild(line);
-  });
-  detailsGrid.append(coverage, deductions);
+  const parts = chartPanel("Timeline and blocker points",
+    "Points earned from your task list, and from the notes and other findings.", "score-parts-panel");
+  [["Timeline", data.dimensions.timeline_risk], ["Blockers", data.dimensions.blockers]].forEach(([name, dim]) =>
+    [["task list", dim.tasks], ["notes", dim.notes]].filter(([, part]) => part).forEach(([source, part]) =>
+      parts.appendChild(chartRow(`${name} · ${source}`, part.points, part.max, ` of ${part.max}`))));
+  detailsGrid.append(coverage, parts);
   container.appendChild(detailsGrid);
 
   const evidence = node("div", "panel health-evidence");
@@ -1707,7 +1700,8 @@ function buildHealthReport(data, container) {
 
 function initHealth() {
   const saved = readCache("health", null);
-  const cached = saved?.measures ? saved : null;      // older saved reports used another score
+  // Reports saved before the combined score do not have its parts.
+  const cached = saved?.open_tasks && (saved.score === null || saved.dimensions.blockers.notes) ? saved : null;
   const status = document.getElementById("scoreHealthStatus");
   if (cached) {
     renderHealthPage(cached);

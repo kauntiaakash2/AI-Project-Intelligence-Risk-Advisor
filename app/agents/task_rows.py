@@ -13,6 +13,7 @@ DUE = ("due", "due date", "due by", "deadline", "end date", "target date", "fini
        # The original commitment decides what is overdue, so baseline comes before forecast.
        "baseline due", "baseline due date", "planned due", "planned due date", "forecast due", "forecast due date")
 WORKSTREAM = ("workstream", "work stream", "module", "component", "epic", "area")
+COMPLETED = ("actual completed", "completed on", "completed date", "completion date", "actual end", "actual end date")
 FLAG = ("blocked", "is blocked")
 
 _NO_OWNER = {"", "(blank)", "unassigned", "none", "tbd", "n/a", "na", "-", "unknown", "nobody", "no owner"}
@@ -34,6 +35,8 @@ class TaskRow:
     closed: bool
     id: str = ""
     workstream: str | None = None      # None: this file has no such column
+    tracked: bool = True               # False: no status, so open and closed work look the same
+    completed: str | None = None
 
     @property
     def unowned(self) -> bool:
@@ -106,7 +109,8 @@ def task_rows(chunks: list[dict]) -> list[TaskRow]:
                 (flag or "").lower() in {"yes", "y", "true", "1"}
             rows.append(TaskRow(chunk["metadata"]["filename"], line.strip(), name, owner,
                                 None if due == "(blank)" else due, blocked and not closed, closed, _pick(cells, ID) or "",
-                                _pick(cells, WORKSTREAM)))
+                                _pick(cells, WORKSTREAM), status is not None or flag is not None,
+                                _pick(cells, COMPLETED)))
     return rows
 
 
