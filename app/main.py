@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+import threading
 import uuid
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -141,7 +142,25 @@ def project_dashboard(project_id: ProjectId):
     return dashboard(KnowledgeBase(project_id))
 
 
+_running: set[str] = set()
+_running_lock = threading.Lock()
+
+
 def _full_analysis(kb, llm, *, refresh=False, documents=None):
+    """One full analysis per project at a time: two would compete for the same provider limit."""
+    with _running_lock:
+        if kb.project_id in _running:
+            raise HTTPException(409, "An analysis is already running for this project. It continues when you "
+                                     "leave the page. Wait for it to finish, then open the Dashboard.")
+        _running.add(kb.project_id)
+    try:
+        return _analyse_and_save(kb, llm, refresh=refresh, documents=documents)
+    finally:
+        with _running_lock:
+            _running.discard(kb.project_id)
+
+
+def _analyse_and_save(kb, llm, *, refresh, documents):
     if documents is None:
         documents = kb.documents()
     if refresh and not documents:

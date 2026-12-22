@@ -62,7 +62,7 @@ uvicorn app.main:app --reload
 
 - Web UI: http://127.0.0.1:8000/ introduces dedicated Workspace, Agents, Document Generation, Health and Dashboard pages. Workspace contains project selection, uploads, indexed files and model settings. The selected project ID and current session results carry across pages.
 - Project chat: the bottom-right chat bubble is available on the landing and workflow pages. It keeps each project's conversation in the browser session, displays checked source quotes, and offers suggested questions. Click outside the panel or press Escape to close it.
-- Agents: run an individual agent to refresh its results. Run all reuses available results, saves each completed agent, and resumes missing agents after a failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
+- Agents: run an individual agent to refresh its results. A repeated run on unchanged documents reuses model replies from the same day until the server restarts, so a run that hit a limit continues where it stopped. Run all reuses available results, saves each completed agent, and resumes missing agents after a failure. Findings open one section at a time and scroll the selected heading into view. Risk severity uses red for high, amber for moderate, and green for low.
 - Document Generation: review generated user stories, risk-register entries and action items, then download each document as Markdown.
 - API docs: http://127.0.0.1:8000/docs
 
@@ -167,7 +167,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The repository suite passed 145 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+The repository suite passed 148 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 

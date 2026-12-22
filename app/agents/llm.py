@@ -45,10 +45,23 @@ def _is_json_failure(exc: Exception) -> bool:
     return "json_validate_failed" in message or "failed to validate json" in message
 
 
+MINUTE_LIMIT_WAITS = 8
+
+
+def _minute_limit_delay(exc: Exception, waits: int) -> float:
+    """How long the provider asks us to wait."""
+    delay = _retry_after_seconds(exc)
+    if delay is None:
+        match = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", str(exc).lower())
+        delay = min(int(match[1] or 0) * 60 + float(match[2]), 60) + 1 if match else (20 if waits else 5)
+    return delay
+
+
 def _with_retries(call, provider: str, model: str) -> str:
-    """Retry transient errors up to three attempts, respecting Retry-After for rate limits."""
+    """Try other transient errors three times, and wait out per-minute limits, which always clear."""
     last: Exception | None = None
-    for attempt in range(3):
+    attempt = waits = 0
+    while True:
         try:
             return call()
         except Exception as exc:
@@ -68,24 +81,31 @@ def _with_retries(call, provider: str, model: str) -> str:
                     "Lower AGENT_MAX_CONTEXT_WORDS or AGENT_K_PER_QUERY in .env, or choose a model "
                     "with a higher limit."
                 ) from exc
-            if "429" in message and ("tokens per day" in message or "(tpd)" in message):
+            if "429" in message and any(t in message for t in ("per day", "(tpd)", "(rpd)")):
                 retry = re.search(r"please try again in ([0-9hms.]+)", message)
                 wait = (f" The provider suggests trying again in {retry.group(1).rstrip('.')}."
                         if retry else " Try again after the quota resets.")
                 raise AgentError(
-                    f"{provider} daily token limit reached for model {model}.{wait} "
+                    f"{provider} daily {'request' if 'requests per day' in message or '(rpd)' in message else 'token'} "
+                    f"limit reached for model {model}.{wait} "
                     "Use a model or provider with available quota if you need to continue now."
                 ) from exc
+            if "429" in message or "rate limit" in message:
+                if waits == MINUTE_LIMIT_WAITS:
+                    raise AgentError(
+                        f"{provider} per-minute limit for model {model} was still full after {waits} waits. "
+                        "Something else may be using the same key. Wait a minute and try again; "
+                        "finished steps are kept."
+                    ) from exc
+                time.sleep(_minute_limit_delay(exc, waits))
+                waits += 1
+                continue
             json_failure = _is_json_failure(exc)
             if attempt == 2 or not (json_failure or any(t in message for t in _TRANSIENT)):
                 break
-            if json_failure:
-                continue
-            is_rate_limit = "429" in message or "rate" in message
-            delay = _retry_after_seconds(exc) if is_rate_limit else None
-            if delay is None:
-                delay = (5, 20)[attempt]
-            time.sleep(delay)
+            if not json_failure:
+                time.sleep((5, 20)[attempt])
+            attempt += 1
     if last and _is_json_failure(last):
         raise AgentError(
             f"{provider} could not generate valid JSON for model {model} after 3 attempts. "
@@ -94,7 +114,21 @@ def _with_retries(call, provider: str, model: str) -> str:
     raise AgentError(f"{provider} request failed: {last}")
 
 
+class ReplyCache(dict):
+    """Valid replies to identical prompts, kept until restart, so a failed or repeated run costs nothing twice."""
+
+    def add(self, key: tuple, reply: str, limit: int = 500) -> None:
+        while len(self) >= limit:
+            self.pop(next(iter(self)), None)
+        self[key] = reply
+
+
+REPLIES = ReplyCache()
+
+
 class GroqClient:
+    cache = REPLIES
+
     def __init__(self, api_key: str, model: str, client=None):
         if client is None:
             from groq import Groq
@@ -128,6 +162,8 @@ class GroqClient:
 
 
 class GeminiClient:
+    cache = REPLIES
+
     def __init__(self, api_key: str, model: str):
         from google import genai
         from google.genai import types
