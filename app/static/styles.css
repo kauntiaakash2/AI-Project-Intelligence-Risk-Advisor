@@ -1201,39 +1201,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .health-detail-grid > .panel { min-width: 0; }
 .health-detail-grid h3 { margin: 0 0 6px; font-size: 1.07rem; }
 .health-detail-grid .chart-note { color: var(--ink-muted); font-size: .84rem; margin: 0 0 18px; line-height: 1.55; }
-.radar-interactive { position: relative; width: min(100%, 360px); margin: 0 auto; }
-.radar-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.radar-scale { font-size: 11px; fill: #53596a; }
-.radar-grid { fill: none; stroke: #dce8f5; stroke-width: 1; }
-.radar-axis { stroke: #d2e0f0; stroke-width: 1; }
-.radar-target { fill: #787f9c0d; stroke: #616677; stroke-width: 2; stroke-dasharray: 5 5; }
-.radar-actual { fill: rgb(45 229 160 / 28%); stroke: #077d61; stroke-width: 3; stroke-linejoin: round; }
-.radar-point { fill: #fff; stroke: #077d61; stroke-width: 2.5; }
-.radar-label { fill: #282934; font: 600 12px var(--font-sans); cursor: help; }
-.radar-label:focus-visible { outline: 2px solid #077d61; outline-offset: 3px; }
-.radar-hit { fill: transparent; stroke: transparent; stroke-width: 3; cursor: help; }
-.radar-hit:hover, .radar-hit:focus-visible { stroke: #077d61; outline: none; }
-.radar-hit-target:hover, .radar-hit-target:focus-visible { stroke: #616677; }
-.radar-tooltip {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 10px;
-  margin: 0 0 16px;
-  padding: 10px;
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  color: var(--ink-secondary);
-  text-align: center;
-  font-size: .8rem;
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
-}
-.radar-tooltip strong, .radar-tooltip-gap { grid-column: 1 / -1; }
-.radar-tooltip-gap { color: var(--ok-text); }
-.radar-legend { display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap; color: #505364; font-size: .83rem; }
-.radar-legend span { display: inline-flex; align-items: center; gap: 7px; }
-.radar-legend span::before { content: ""; display: block; width: 21px; border-top: 3px solid #077d61; }
-.radar-legend .radar-legend-target::before { border-top: 2px dashed #616677; }
 .health-evidence h3 { margin: 0 0 6px; font-size: 1.07rem; }
 .dimension-scope_clarity { --series: var(--scope_clarity); }
 .dimension-timeline_risk { --series: var(--timeline_risk); }

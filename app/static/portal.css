@@ -478,27 +478,6 @@
 .verified-field {
   color: var(--ok-text);
 }
-.radar-label,
-.radar-scale {
-  fill: #dbe4fa;
-}
-.radar-grid,
-.radar-axis {
-  stroke: #ffffff24;
-}
-.radar-target {
-  stroke: #b4bad1;
-}
-.radar-actual,
-.radar-point {
-  stroke: #48dfb7;
-}
-.radar-legend-actual::before {
-  border-color: #48dfb7;
-}
-.radar-legend .radar-legend-target::before {
-  border-color: #b4bad1;
-}
 
 @media (min-width: 901px) {
   .portal-intro:has(> button) {
@@ -776,7 +755,7 @@
   color: #ccd6ee;
 }
 .is-inspecting .chart-header > :is(h3, .chart-note) { visibility: hidden; }
-.findings-tile, .work-column, .radar-region { cursor: help; }
+.findings-tile, .work-column { cursor: help; }
 .findings-tile:focus-visible, .work-column:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .is-inspecting :is(.findings-tile, .work-column):not(.is-selected),
 .is-inspecting .findings-legend { opacity: .32; }
@@ -790,38 +769,6 @@
   filter: brightness(1.25);
   box-shadow: 0 0 20px #82bfff99;
 }
-.radar-region { fill: transparent; pointer-events: all; }
-.radar-label.is-selected { fill: #72ffda; }
-.radar-target-point { fill: #171e32; stroke: #b4bad1; stroke-width: 2; }
-.radar-point, .radar-target-point { cursor: help; }
-.radar-target-point.is-selected { stroke: white; r: 5px; }
-.radar-point.is-selected { fill: #48dfb7; stroke: white; r: 7px; filter: drop-shadow(0 0 5px #48dfb7); }
-.radar-tooltip[hidden] { display: none; }
-.radar-interactive .radar-tooltip {
-  position: absolute;
-  z-index: 2;
-  pointer-events: none;
-  width: max-content;
-  max-width: 100%;
-  grid-template-columns: 1fr;
-  margin: 0;
-  padding: 10px 14px;
-  color: #e3ebff;
-  background: #111a30;
-  border: 1px solid #425270;
-  box-shadow: 0 6px 20px #0006;
-}
-.radar-tooltip strong { color: white; }
-.radar-tooltip::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: clamp(10px, var(--tip-x), calc(100% - 10px));
-  transform: translateX(-50%);
-  border: 6px solid transparent;
-  border-top-color: #425270;
-}
-.radar-tooltip.is-below::after { top: auto; bottom: 100%; transform: translateX(-50%) rotate(180deg); }
 @media (prefers-reduced-motion: no-preference) {
   .findings-tile, .work-column, .findings-legend, .dashboard-board + .dashboard-grid {
     transition: opacity .18s ease, transform .18s ease, box-shadow .18s ease;
@@ -884,8 +831,6 @@
 .health-board .portal-metric:has(.metric-gauge) > :is(span, strong, small) {
   max-width: calc(100% - min(31cqi, 68px) - 8px);
 }
-.health-board .magic-bento__cell:has(.radar-tooltip:not([hidden])) { z-index: 1; }
-.health-board .magic-bento__card:has(.radar-tooltip:not([hidden])) { overflow: visible; }
 
 /* Score breakdown: hovering a row or arc shows its calculation in a space kept free for it. */
 .score-donut { position: relative; }
@@ -909,10 +854,6 @@
   line-height: 1.45;
 }
 .score-detail strong { color: var(--ink-primary); }
-.radar-label.is-supporting { font-weight: 400; }
-.radar-interactive { width: min(100%, 560px); margin-block: auto; }
-.health-board .radar-panel { display: flex; flex-direction: column; }
-.health-board .health-card-content:has(> .radar-panel) { align-items: stretch; }
 @media (max-width: 480px) { .radar-label { font-size: 14px; } }
 .supporting-measures { margin-top: 22px; }
 .supporting-measures h4 { margin: 0 0 4px; font-size: .95rem; }
@@ -925,6 +866,52 @@
   }
   @keyframes disclosure-in { from { opacity: 0; transform: translateY(-6px); } }
 }
+
+/* Health radar. Look adapted from SevenUI (MIT), see healthRadar in portal.js. */
+.radar-panel { --actual: #1fae86; --planned: #7088f0; }
+.health-board .radar-panel { display: flex; flex-direction: column; }
+.health-board .health-card-content:has(> .radar-panel) { align-items: stretch; }
+.radar-interactive { position: relative; width: min(100%, 560px); margin: auto; }
+.radar-svg { display: block; width: 100%; height: auto; cursor: help; }
+.radar-grid { fill: none; stroke: #ffffff1f; }
+.radar-target { fill: var(--planned); fill-opacity: .15; stroke: var(--planned); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.radar-actual { fill: var(--actual); fill-opacity: .3; stroke: var(--actual); stroke-width: 2; stroke-linejoin: round; }
+.radar-point { fill: var(--actual); }
+.radar-point.is-selected { r: 5px; stroke: white; stroke-width: 1.5; }
+.radar-label { fill: var(--ink-muted); font: 400 11px var(--font-sans); }
+.radar-label.is-scored { fill: var(--ink-primary); font-weight: 600; }
+.radar-label.is-selected { fill: white; }
+.radar-label:focus-visible { outline: 2px solid var(--actual); outline-offset: 3px; }
+@media (max-width: 480px) { .radar-label { font-size: 14px; } }
+.radar-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  min-width: 170px;
+  max-width: min(100%, 230px);
+  padding: 9px 12px;
+  pointer-events: none;
+  color: var(--ink-primary);
+  background: #0c1120;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px #0008;
+  font-size: .8rem;
+  line-height: 1.35;
+}
+.radar-tooltip[hidden] { display: none; }
+.radar-tooltip-row { display: flex; justify-content: space-between; gap: 14px; padding-left: 9px; border-left: 4px solid var(--actual); }
+.radar-tooltip-row.is-target { border-color: var(--planned); }
+.radar-tooltip-row strong { font-variant-numeric: tabular-nums; }
+.radar-tooltip :is(span, small) { color: var(--ink-muted); }
+.radar-legend { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: .8rem; }
+.radar-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.radar-legend span::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--actual); }
+.radar-legend .radar-legend-target::before { background: var(--planned); }
+.health-board .magic-bento__cell:has(.radar-tooltip:not([hidden])) { z-index: 1; }
+.health-board .magic-bento__card:has(.radar-tooltip:not([hidden])) { overflow: visible; }
 
 /* Prevent an in-flight anchor animation from overshooting when documents load. */
 html:has(#model-settings:target) { scroll-behavior: auto; }
