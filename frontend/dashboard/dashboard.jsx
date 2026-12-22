@@ -110,7 +110,8 @@ function PortalBento({ items, className, rowHeight, expandable = false }) {
     className={className} intro={!expandable}
     items={items} columns={4} gap={12} radius={20} rowHeight={rowHeight}
     theme="dark" glowColor="#90b5ff" spotlightRadius={300} enableBorderGlow enableSpotlight
-    clickEffect textAutoHide={false} />;
+    // Shrinking a tall card while pressed moves its rows, so the browser drops the click.
+    clickEffect={!expandable} textAutoHide={false} />;
 }
 
 window.mountDashboardBento = (host, props) => {

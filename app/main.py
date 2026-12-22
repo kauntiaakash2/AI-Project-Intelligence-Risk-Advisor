@@ -1,6 +1,7 @@
 """FastAPI service. Run: uvicorn app.main:app --reload   (docs at /docs)"""
 from __future__ import annotations
 
+import datetime as dt
 import secrets
 import threading
 import uuid
@@ -15,9 +16,10 @@ from app.config import SUPPORTED_EXTENSIONS, get_llm_status, get_settings, updat
 from app.agents.llm import AgentError, LLMConfigError, get_llm
 from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
-from app.agents.health import score_project_health
+from app.agents.health import score_project_health, supporting_measures
 from app.agents.runner import run_agents
 from app.agents.schemas import DocumentationResult, ScopeResult
+from app.agents.task_rows import task_rows
 from app.insights import dashboard, save_analysis
 from app.ingestion.parsers import IngestionError
 from app.rag.pipeline import KnowledgeBase
@@ -214,15 +216,14 @@ def generate_documentation(project_id: ProjectId):
 
 
 @app.post("/projects/{project_id}/health-score")
-def project_health_score(project_id: ProjectId, industry: str = "auto"):
+def project_health_score(project_id: ProjectId):
     kb = KnowledgeBase(project_id)
-    if industry not in {"auto", "general", "software", "education", "healthcare", "finance", "commerce"}:
-        raise HTTPException(400, f"Unknown industry '{industry}'.")
     documents = kb.documents()
     try:
         # Keep the document breakdown and the score tied to the same analysis.
         analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
-        return {**score_project_health(analysis, industry=industry),
+        return {**score_project_health(analysis),
+                "measures": supporting_measures(analysis, task_rows(kb.chunks()), dt.date.today()),
                 "documents": documents, "analysis": analysis}
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))
