@@ -292,8 +292,7 @@ function renderDocumentDetails(container, documents) {
     ["Action list", documents.action_items || [], (item) => resultCard(item.task,
       [`Owner: ${item.owner || "Unassigned"}`, `Due: ${item.due_date || "Not stated"}`], item)],
   ];
-  const notice = coverageNotice([["Drafts", documents]]);
-  if (notice) container.appendChild(notice);
+  showCoverage([["Drafts", documents]]);
   groups.forEach(([title, items, makeCard]) => container.appendChild(resultGroup(title, items, makeCard)));
   if (documents.not_found?.length) {
     const missing = node("div", "panel portal-result-group");
@@ -305,19 +304,60 @@ function renderDocumentDetails(container, documents) {
 }
 
 // Large projects can exceed the reading limit. Say so instead of implying a full review.
-function coverageNotice(results) {
+/* A corner pop-up for partly read documents. It closes to a small button, so the warning stays available. */
+function showCoverage(results) {
+  document.querySelector(".coverage-toast")?.remove();
   const partial = results.filter(([, result]) => result?.coverage?.partial);
-  if (!partial.length) return null;
-  const notice = node("div", "panel dashboard-warning", "Only part of the documents was read. Some findings may be missing.");
-  partial.forEach(([label, { coverage }]) => notice.appendChild(node("p", "",
-    `${label}: ${coverage.chunks_used} of ${coverage.chunks_total} document sections read` +
-    (coverage.task_rows_checked ? `; all ${coverage.task_rows_checked} task-list rows were read for status, owner and due date.` : "."))));
-  notice.appendChild(node("p", "", "Raise AGENT_MAX_BATCHES in .env to read more."));
-  return notice;
+  if (!partial.length) return;
+  const key = `coverage-seen:${partial.map(([label, { coverage }]) => `${label} ${coverage.chunks_used}/${coverage.chunks_total}`).join()}`;
+  const toast = node("aside", "coverage-toast");
+  toast.setAttribute("aria-label", "Reading coverage");
+  const opener = node("button", "coverage-opener", "Partly read");
+  opener.type = "button";
+  const card = node("div", "coverage-card");
+  card.setAttribute("role", "status");
+  const close = node("button", "coverage-close", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close message");
+  card.append(close, node("strong", "", "Only part of the documents was read"),
+    node("p", "", "Some findings may be missing."));
+  partial.forEach(([label, { coverage }]) => {
+    const line = node("div", "coverage-line");
+    const track = node("i");
+    track.style.setProperty("--read", `${100 * coverage.chunks_used / coverage.chunks_total}%`);
+    line.append(node("span", "", label), node("span", "", `${coverage.chunks_used} of ${coverage.chunks_total} sections`), track);
+    card.appendChild(line);
+  });
+  const rows = Math.max(...partial.map(([, { coverage }]) => coverage.task_rows_checked || 0));
+  if (rows) card.appendChild(node("p", "", `All ${rows} task-list rows were read for status, owner and due date.`));
+  card.appendChild(node("p", "", "To read more, raise AGENT_MAX_BATCHES in .env."));
+
+  let timer;
+  const setOpen = open => {
+    clearTimeout(timer);
+    card.hidden = !open;
+    opener.hidden = open;
+    if (!open) sessionStorage.setItem(key, "1");
+  };
+  const closeLater = () => { clearTimeout(timer); timer = setTimeout(() => setOpen(false), 12000); };
+  close.addEventListener("click", () => { setOpen(false); opener.focus(); });
+  opener.addEventListener("click", () => { setOpen(true); close.focus(); });
+  card.addEventListener("keydown", event => { if (event.key === "Escape") close.click(); });
+  toast.append(card, opener);
+  document.body.appendChild(toast);
+  const seen = sessionStorage.getItem(key);
+  setOpen(!seen);
+  if (!seen) {
+    closeLater();
+    // Never close it while someone is reading.
+    card.addEventListener("pointerenter", () => clearTimeout(timer));
+    card.addEventListener("focusin", () => clearTimeout(timer));
+    card.addEventListener("pointerleave", () => { if (!card.hidden) closeLater(); });
+  }
 }
 
-function analysisCoverageNotice(analysis) {
-  return coverageNotice([["Scope", analysis?.scope], ["Risks", analysis?.risks], ["Blockers", analysis?.blockers]]);
+function showAnalysisCoverage(analysis) {
+  showCoverage([["Scope", analysis?.scope], ["Risks", analysis?.risks], ["Blockers", analysis?.blockers]]);
 }
 
 function draftItemCount(documents) {
@@ -354,8 +394,7 @@ function findingSections(analysis) {
 function renderAgentFindings(container, analysis) {
   const openAgent = container.querySelector(".agent-findings-panel[open]")?.dataset.agent;
   container.replaceChildren();
-  const notice = analysisCoverageNotice(analysis);
-  if (notice) container.appendChild(notice);
+  showAnalysisCoverage(analysis);
   const sections = findingSections(analysis);
   sections.forEach(([name, data, groups], index) => {
     const details = node("details", "agent-findings-panel");
@@ -1531,8 +1570,7 @@ function showHealthPanels(container, report) {
 }
 
 function buildHealthReport(data, container) {
-  const notice = analysisCoverageNotice(data.analysis);
-  if (notice) container.appendChild(notice);
+  showAnalysisCoverage(data.analysis);
   const heatmap = data.open_tasks?.length ? workHeatmap(data.open_tasks) : null;
   if (data.score === null) {
     if (heatmap) container.appendChild(heatmap);
@@ -1748,8 +1786,7 @@ function renderDashboard(data) {
     }
     content.appendChild(notice);
   }
-  const notice = analysisCoverageNotice(data.analysis);
-  if (notice) content.appendChild(notice);
+  showAnalysisCoverage(data.analysis);
   const { risks, blockers } = data.analysis;
   const { score, dimensions } = data.health;
   const missingScore = key => !dimensions ? "Awaiting scope evidence"
