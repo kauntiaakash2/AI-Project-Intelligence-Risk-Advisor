@@ -135,7 +135,7 @@ All values go in `.env` (see `.env.example`).
 | `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `sentence-transformers`, `all-MiniLM-L6-v2` | Embeddings; `hash` is for offline tests only |
 | `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `120`, `20` | Chunk size and overlap; re-upload documents after changing it |
 | `AGENT_MAX_CONTEXT_WORDS` | `1200` | Word budget for each model call, with at least one chunk when available |
-| `AGENT_MAX_BATCHES` | `5` | Most model calls per agent on large projects; the UI warns when a project needs more |
+| `AGENT_MAX_BATCHES` | `5` | Most model calls per agent on large projects; a corner message says when a project needs more |
 | `INSIGHTS_AGENT_PAUSE_SECONDS` | `0` | Delay between refresh agents and between batches of one agent. The sample configuration recommends 20 seconds. |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 | `CHROMA_PATH`, `UPLOAD_DIR` | `data/chroma`, `data/uploads` | Where data is stored |
