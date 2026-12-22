@@ -1107,6 +1107,101 @@ function healthRadar(axes) {
   return wrapper;
 }
 
+const taskProblems = { blocked: "Blocked", overdue: "Overdue", due_soon: "Due in 14 days", no_owner: "No owner" };
+
+// Look adapted from the SevenUI heatmap table by Oğuzhan Yılmaz.
+// Copyright (c) 2026 SevenUI, MIT: https://sevenui.dev/terms
+function workHeatmap(tasks) {
+  const views = [["workstream", "Workstream"], ["owner", "Owner"]].filter(([key]) => tasks.some(task => task[key]));
+  if (!views.length) return null;
+  const panel = chartPanel("Where the open work is",
+    `${tasks.length} open task${tasks.length === 1 ? "" : "s"} counted from your task list. Select a number to see its tasks.`, "heatmap-panel");
+  const switcher = node("div", "heatmap-switch");
+  switcher.setAttribute("role", "group");
+  switcher.setAttribute("aria-label", "Group tasks by");
+  const scroller = node("div", "heatmap-scroll");
+  const detail = node("div", "heatmap-detail");
+  detail.setAttribute("aria-live", "polite");
+  // Fixed bands, so the same colour means the same count after every update.
+  const bands = [[1, "1"], [2, "2–3"], [4, "4–6"], [7, "7+"]];
+  const heat = count => bands.filter(([from]) => count >= from).length;
+
+  const draw = ([key, heading]) => {
+    [...switcher.children].forEach(button => button.setAttribute("aria-pressed", button.textContent === heading));
+    detail.replaceChildren();
+    const groups = new Map();
+    tasks.forEach(task => {
+      const name = task[key] || "Not stated";
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(task);
+    });
+    let rows = [...groups].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+    if (rows.length > 15) rows = [...rows.slice(0, 14), [`${rows.length - 14} others`, rows.slice(14).flatMap(row => row[1])]];
+    const columns = [["open", "Open"], ...Object.entries(taskProblems).filter(([problem]) =>
+      !(problem === "no_owner" && (key === "owner" || !tasks.some(task => task.owner))))];
+
+    const table = node("table", "heatmap");
+    const head = table.createTHead().insertRow();
+    [heading, ...columns.map(column => column[1])].forEach(text => {
+      const cell = node("th", "", text);
+      cell.scope = "col";
+      head.appendChild(cell);
+    });
+    const fill = (row, name, list, total) => {
+      const title = node("th", "", name);
+      title.scope = "row";
+      row.appendChild(title);
+      columns.forEach(([problem, label]) => {
+        const matches = problem === "open" ? list : list.filter(task => task.problems.includes(problem));
+        const count = matches.length;
+        const cell = node(count ? "button" : "span", `heat${total ? " is-total" : ` heat-${heat(count)}`}`, count);
+        if (count) {
+          cell.type = "button";
+          cell.setAttribute("aria-pressed", "false");
+          cell.setAttribute("aria-label", `${name}, ${label}: ${count}`);
+          cell.addEventListener("click", () => {
+            const close = cell.getAttribute("aria-pressed") === "true";
+            table.querySelectorAll("button").forEach(other => other.setAttribute("aria-pressed", "false"));
+            if (close) return detail.replaceChildren();
+            cell.setAttribute("aria-pressed", "true");
+            const items = node("ul", "heatmap-tasks");
+            matches.forEach(task => {
+              const item = node("li");
+              item.append(node("strong", "", [task.id, task.name].filter(Boolean).join(" · ")),
+                node("small", "", [task.owner, task.due && `due ${task.due}`,
+                  ...task.problems.filter(p => p !== "no_owner").map(p => taskProblems[p])].filter(Boolean).join(" · ")));
+              items.appendChild(item);
+            });
+            detail.replaceChildren(node("h4", "", `${name} · ${label} (${count})`), items);
+          });
+        }
+        row.insertCell().appendChild(cell);
+      });
+    };
+    const body = table.createTBody();
+    rows.forEach(([name, list]) => fill(body.insertRow(), name, list, false));
+    fill(table.createTFoot().insertRow(), "Total", tasks, true);
+    scroller.replaceChildren(table);
+  };
+
+  views.forEach(view => {
+    const button = node("button", "", view[1]);
+    button.type = "button";
+    button.addEventListener("click", () => draw(view));
+    switcher.appendChild(button);
+  });
+  const legend = node("div", "heatmap-legend");
+  legend.append(node("span", "", "Tasks"), ...bands.map(([, text], index) => {
+    const item = node("span", "", text);
+    item.prepend(node("i", `heat-${index + 1}`));
+    return item;
+  }));
+  if (views.length > 1) panel.appendChild(switcher);
+  panel.append(scroller, legend, detail);
+  draw(views[0]);
+  return panel;
+}
+
 const dimensionLabels = { scope_clarity: "Scope clarity", timeline_risk: "Timeline health", blockers: "Blocker health" };
 
 function gapText(gap) {
@@ -1438,7 +1533,9 @@ function showHealthPanels(container, report) {
 function buildHealthReport(data, container) {
   const notice = analysisCoverageNotice(data.analysis);
   if (notice) container.appendChild(notice);
+  const heatmap = data.open_tasks?.length ? workHeatmap(data.open_tasks) : null;
   if (data.score === null) {
+    if (heatmap) container.appendChild(heatmap);
     container.appendChild(node("div", "empty-state", data.method));
     if (data.dimensions) {
       const panel = chartPanel("Health dimensions", "An overall score needs evidence for all three.");
@@ -1499,6 +1596,7 @@ function buildHealthReport(data, container) {
   }
   comparison.append(radar, dimensionPanel);
   container.appendChild(comparison);
+  if (heatmap) container.appendChild(heatmap);
   if (documents) container.appendChild(documents);
 
   const detailsGrid = node("div", "health-detail-grid");

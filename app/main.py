@@ -16,7 +16,7 @@ from app.config import SUPPORTED_EXTENSIONS, get_llm_status, get_settings, updat
 from app.agents.llm import AgentError, LLMConfigError, get_llm
 from app.agents.assistant import answer_question
 from app.agents.documentation_agent import DocumentationAgent
-from app.agents.health import score_project_health, supporting_measures
+from app.agents.health import open_tasks, score_project_health, supporting_measures
 from app.agents.runner import run_agents
 from app.agents.schemas import DocumentationResult, ScopeResult
 from app.agents.task_rows import task_rows
@@ -219,11 +219,12 @@ def generate_documentation(project_id: ProjectId):
 def project_health_score(project_id: ProjectId):
     kb = KnowledgeBase(project_id)
     documents = kb.documents()
+    rows, today = task_rows(kb.chunks()), dt.date.today()
     try:
         # Keep the document breakdown and the score tied to the same analysis.
         analysis = _full_analysis(kb, get_llm(), documents=documents) if documents else {}
         return {**score_project_health(analysis),
-                "measures": supporting_measures(analysis, task_rows(kb.chunks()), dt.date.today()),
+                "measures": supporting_measures(analysis, rows, today), "open_tasks": open_tasks(rows, today),
                 "documents": documents, "analysis": analysis}
     except LLMConfigError as exc:
         raise HTTPException(503, str(exc))

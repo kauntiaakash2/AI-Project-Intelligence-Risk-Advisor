@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import datetime as dt
 
-from app.agents.task_rows import TaskRow
+from app.agents.task_rows import TaskRow, parse_date
 
 # A planning threshold authored for this app, not a measured industry average.
 PLANNING_TARGET = 75
+DUE_SOON_DAYS = 14
 DIMENSION_KEYS = ("scope_clarity", "timeline_risk", "blockers")
 DIMENSION_LABELS = {"scope_clarity": "Scope clarity", "timeline_risk": "Timeline health",
                     "blockers": "Blocker health"}
@@ -91,6 +92,25 @@ def supporting_measures(analysis: dict, rows: list[TaskRow], today: dt.date) -> 
         add("evidence_quality", "Evidence quality", verified, len(findings),
             f"{verified} of {len(findings)} findings match a quote in the documents")
     return measures
+
+
+def open_tasks(rows: list[TaskRow], today: dt.date) -> list[dict]:
+    """Open task-list rows with their problems, for the work heat map. No model is involved."""
+    soon = today + dt.timedelta(days=DUE_SOON_DAYS)
+    tasks = []
+    for row in rows:
+        if row.closed:
+            continue
+        due = parse_date(row.due or "")
+        problems = [name for name, found in (
+            ("blocked", row.blocked), ("overdue", row.overdue(today)),
+            ("due_soon", due is not None and today <= due <= soon), ("no_owner", row.unowned)) if found]
+        workstream = row.workstream
+        if workstream is not None and workstream.lower() in {"", "(blank)"}:
+            workstream = "No workstream"
+        tasks.append({"id": row.id, "name": row.name, "workstream": workstream,
+                      "owner": "No owner" if row.unowned else row.owner, "due": row.due, "problems": problems})
+    return tasks
 
 
 def score_project_health(analysis: dict) -> dict:
