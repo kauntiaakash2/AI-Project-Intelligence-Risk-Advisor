@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 NAME = ("task", "task name", "title", "name", "summary", "item", "work item", "activity", "issue", "description")
+ID = ("task id", "id", "key", "ticket", "issue key")
 OWNER = ("owner", "task owner", "owner name", "assignee", "assigned to", "assigned", "responsible", "responsible person")
 STATUS = ("status", "task status", "state", "progress")
 DUE = ("due", "due date", "due by", "deadline", "end date", "target date", "finish date",
@@ -30,6 +31,7 @@ class TaskRow:
     due: str | None
     blocked: bool
     closed: bool
+    id: str = ""
 
     @property
     def unowned(self) -> bool:
@@ -101,8 +103,27 @@ def task_rows(chunks: list[dict]) -> list[TaskRow]:
             blocked = (bool(_BLOCKED.search(state)) and not _NOT_BLOCKED.search(state)) or \
                 (flag or "").lower() in {"yes", "y", "true", "1"}
             rows.append(TaskRow(chunk["metadata"]["filename"], line.strip(), name, owner,
-                                None if due == "(blank)" else due, blocked and not closed, closed))
+                                None if due == "(blank)" else due, blocked and not closed, closed, _pick(cells, ID) or ""))
     return rows
+
+
+def _word(value: str) -> str:
+    return rf"(?<![\w-]){re.escape(value.lower())}(?![\w-])"
+
+
+def rows_named(text: str, rows: list[TaskRow]) -> list[TaskRow]:
+    """Rows whose name, or letter-and-digit ID such as T-104, appears in the text."""
+    text = text.lower()
+    return [row for row in rows if re.search(_word(row.name), text)
+            or (re.search(r"[a-z]", row.id, re.I) and re.search(r"\d", row.id) and re.search(_word(row.id), text))]
+
+
+def is_status_line(evidence: str, rows: list[TaskRow]) -> bool:
+    """True for a copied register entry ('T-104: Blocked'), as opposed to a sentence about the task."""
+    text = " ".join(evidence.lower().split())
+    return any((len(text) >= 8 and text in " ".join(row.text.lower().split()))
+               or (row.id and re.search(_word(row.id) + r"[^|.]*:\s*(done|in progress|blocked|not started|deferred)\b", text))
+               or text.startswith(f"task_id: {row.id.lower()} |") for row in rows)
 
 
 def mentions(items: list, row: TaskRow, keywords: str = "") -> bool:

@@ -252,6 +252,27 @@ def test_groq_json_validation_failure_retries_without_delay(monkeypatch):
     assert len(fake.requests) == 2
 
 
+def test_groq_json_retries_change_the_request():
+    from app.agents.base import _parse_json
+    from app.agents.llm import GroqClient
+
+    fake = _FakeGroq()
+    original_create = fake.create
+    def fail_in_json_mode(**kwargs):
+        if "response_format" in kwargs:
+            fake.requests.append(kwargs)
+            raise RuntimeError("Error code: 400 - json_validate_failed")
+        return original_create(**kwargs)
+    fake.create = fail_in_json_mode
+
+    GroqClient("k", "openai/gpt-oss-20b", client=fake).generate("s", "u")
+    first, second, third = fake.requests
+    assert first["temperature"] == 0 and "extra_body" not in first
+    assert second["extra_body"] == {"reasoning_effort": "low"} and "response_format" in second
+    assert "response_format" not in third
+    assert _parse_json('Here it is: {"goals": []} Done.') == {"goals": []}
+
+
 def test_groq_repeated_json_validation_failure_is_actionable(monkeypatch):
     from app.agents.llm import GroqClient
 
