@@ -28,8 +28,18 @@ Rules you must follow:
 logger = logging.getLogger(__name__)
 
 
+_TYPOGRAPHY = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-",
+                             "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-"})
+
+
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", s).strip().lower()
+    """Ignore case, spacing and typographic quotes or dashes, which models often change when quoting."""
+    return re.sub(r"\s+", " ", s.translate(_TYPOGRAPHY)).strip().lower()
+
+
+def clean_source(source: str) -> str:
+    """Models sometimes copy the whole context header: 'notes.txt (chunk 0)'."""
+    return re.sub(r"^#+\s*|\s*\(chunk \d+\)\s*$", "", source.strip())
 
 
 def _parse_json(raw: str) -> dict:
@@ -131,6 +141,7 @@ class BaseAgent:
                 continue
             for item in value:
                 if isinstance(item, EvidenceItem):
+                    item.source = clean_source(item.source)
                     ev = _norm(item.evidence)
                     item.origin = "model"
                     item.verified = len(ev) >= 8 and any(

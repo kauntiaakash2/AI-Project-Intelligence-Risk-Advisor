@@ -1,11 +1,9 @@
 """Question answering with citations checked against retrieved project chunks."""
 from __future__ import annotations
 
-import re
-
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from app.agents.base import GROUNDING_RULES, _parse_json
+from app.agents.base import GROUNDING_RULES, _norm, _parse_json, clean_source
 from app.agents.claims import unsupported_details
 from app.agents.llm import AgentError, LLMClient
 from app.config import get_settings
@@ -32,10 +30,6 @@ class Answer(BaseModel):
         if isinstance(data, dict) and "claims" not in data and data.get("answer"):
             return {"claims": [{"text": data["answer"], "citations": data.get("citations") or []}]}
         return data
-
-
-def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().lower()
 
 
 def _context(hits: list[dict]) -> str:
@@ -91,10 +85,10 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
     for claim in result.claims:
         quotes = []
         for citation in claim.citations:
-            quote = _norm(citation.evidence)
-            if len(quote) >= 8 and any(hit["metadata"]["filename"] == citation.source
+            source, quote = clean_source(citation.source), _norm(citation.evidence)
+            if len(quote) >= 8 and any(hit["metadata"]["filename"] == source
                                        and quote in _norm(hit["text"]) for hit in kept):
-                quotes.append({"source": citation.source, "evidence": citation.evidence})
+                quotes.append({"source": source, "evidence": citation.evidence})
         if quotes and not unsupported_details(claim.text, quotes, context):
             claims.append({"text": claim.text.strip(), "citations": quotes})
     dropped = len(result.claims) - len(claims)

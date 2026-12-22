@@ -35,7 +35,7 @@ Offline tests use isolated indexes, hash embeddings and scripted model responses
 | Milestone 2 run 1 | Groq, model unrecorded | 18 of 19 (95%), 0 of 27 unverified quotes |
 | Milestone 2 run 2 | Groq, model unrecorded | 18 of 19 (95%), 0 of 33 unverified quotes |
 | Milestone 2 run 3 | Groq, model unrecorded | 18 of 19 (95%), 0 of 22 unverified quotes |
-| Repository tests | Scripted doubles and deterministic checks | 137 passed |
+| Repository tests | Scripted doubles and deterministic checks | 139 passed |
 | Milestone 3 assistant | TO BE FILLED AFTER LIVE RUN | TO BE FILLED AFTER LIVE RUN |
 | Milestone 4 documentation and end-to-end | TO BE FILLED AFTER LIVE RUN | TO BE FILLED AFTER LIVE RUN |
 

@@ -124,6 +124,35 @@ def test_ambiguous_dates_are_not_guessed():
     assert parse_date("25/12/2026") == parse_date("12/25/2026") == parse_date("25 Dec 2026") == dt.date(2026, 12, 25)
 
 
+def test_quotes_survive_copied_headers_and_typographic_characters(tmp_path):
+    kb = index(tmp_path, "typo", n_txt="The sign-in can’t start until “keys” arrive.")
+    reply = {"blockers": [{"description": "keys", "source": "n.txt (chunk 0)",
+                           "evidence": "The sign\u2011in can't start until \"keys\" arrive."},
+                          {"description": "other", "source": "other.txt (chunk 0)", "evidence": "can't start until"}]}
+    first, second = BlockerAgent(kb, FakeLLM(json.dumps(reply))).run().blockers
+    assert first.verified and first.source == "n.txt"
+    assert not second.verified
+
+
+def test_one_responsibility_per_person_and_no_routine_task_actions(tmp_path):
+    kb = index(tmp_path, "people", t_csv="Task,Owner,Status\nBuild login,Tomas,Not Started\nBuild search,,Not Started\n",
+               n_txt="Tomas Berg leads backend. Hana Sato owns design. Tomas to fix the import.")
+    note = {"source": "n.txt"}
+    row = {"evidence": "Task: Build login | Owner: Tomas | Status: Not Started", "source": "t.csv"}
+    scope = {"responsibilities": [
+        {"person": "Tomas", "role_or_task": "Build login", **row},
+        {"person": "Tomas Berg", "role_or_task": "Backend", "evidence": "Tomas Berg leads backend.", **note},
+        {"person": "Hana Sato", "role_or_task": "Design", "evidence": "Hana Sato owns design.", **note}]}
+    people = ScopeAgent(kb, FakeLLM(json.dumps(scope))).run().responsibilities
+    assert [(p.person, p.role_or_task) for p in people] == [
+        ("Tomas Berg", "Build login; Backend"), ("Hana Sato", "Design")]
+    actions = {"action_items": [{"task": "Build login", **row},
+                                {"task": "Build search", "source": "t.csv", "evidence": "Task: Build search | Owner: (blank)"},
+                                {"task": "Fix import", "evidence": "Tomas to fix the import.", **note}]}
+    kept = BlockerAgent(kb, FakeLLM(json.dumps(actions)), today=TODAY).run().action_items
+    assert [a.task for a in kept] == ["Build search", "Fix import"]
+
+
 # ---- 2. health ----
 def _analysis(risks=(), blockers=(), **coverage):
     cover = {"coverage": coverage} if coverage else {}
