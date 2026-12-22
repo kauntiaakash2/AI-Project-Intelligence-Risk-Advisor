@@ -1,5 +1,6 @@
 from app.agents.base import BaseAgent
-from app.agents.schemas import ScopeResult
+from app.agents.schemas import Responsibility, ScopeResult
+from app.agents.task_rows import TaskRow
 
 
 class ScopeAgent(BaseAgent):
@@ -25,3 +26,22 @@ class ScopeAgent(BaseAgent):
   "responsibilities": [{"person": "...", "role_or_task": "...", "evidence": "...", "source": "..."}],
   "not_found": ["things that were not stated, e.g. 'no deliverables listed'"]
 }"""
+
+    def add_rule_findings(self, result: ScopeResult, rows: list[TaskRow]) -> None:
+        """Batches each report the same people, so keep one entry per person."""
+        merged: list[Responsibility] = []
+        for item in sorted(result.responsibilities, key=lambda r: not r.verified):
+            name = item.person.lower().split()
+            # "Tomas" is "Tomas Berg" only when no other full name starts with Tomas.
+            same = [m for m in merged if m.verified == item.verified and name
+                    and (m.person.lower().split()[:len(name)] == name
+                         or name[:len(m.person.split())] == m.person.lower().split())]
+            if len(same) != 1:
+                merged.append(item)
+                continue
+            entry = same[0]
+            if len(item.person) > len(entry.person):
+                entry.person = item.person
+            if item.role_or_task.lower() not in entry.role_or_task.lower():
+                entry.role_or_task += f"; {item.role_or_task}"
+        result.responsibilities = merged
