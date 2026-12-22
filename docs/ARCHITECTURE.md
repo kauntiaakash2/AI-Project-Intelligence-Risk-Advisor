@@ -40,8 +40,8 @@ This lets agents cite their sources.
 |---|---|---|
 | PDF | pdfplumber | One section per page (page number kept); pages without text produce a warning; fully scanned PDF is rejected (no OCR yet) |
 | DOCX | python-docx | Body walked in order so tables stay beside their intro text; headings kept as `## Heading`; tables become `a \| b \| c` rows |
-| CSV | pandas | Each row becomes `Column: value \| Column: value`; blank cells remain visible as `(blank)`; UTF-8 then Latin-1 |
-| TXT/MD | stdlib | UTF-8, UTF-16, Latin-1 fallbacks |
+| CSV | stdlib `csv` | Each row becomes `Column: value \| Column: value`; blank cells remain visible as `(blank)`; delimiter detected; uneven rows produce a warning; decoded like TXT |
+| TXT/MD | stdlib | UTF-16 only with a byte-order mark, then UTF-8, Windows-1252, Latin-1 |
 
 Validation: extension allow-list, configurable upload limit (20 MB by default, enforced while streaming), empty-file check, parse errors surfaced as `IngestionError` (HTTP 422).
 Oversized uploads return HTTP 413 and the partial file is removed. Uploaded files are saved under random names, never the client filename.
@@ -102,15 +102,16 @@ return "not found" rather than guess; validate JSON against the schema and retry
 ## 9. Milestone 2 implementation notes
 - `app/agents/llm.py`: `LLMClient` interface with Groq (default, JSON mode, temperature 0) and Gemini implementations, both retrying on rate limits; pick with `LLM_PROVIDER`. Agents depend on the interface, so tests use a scripted fake.
 - `app/agents/base.py`: retrieve with several targeted queries, de-duplicate chunks, label each block with its filename and chunk, ask for JSON, validate with Pydantic, retry once on invalid output.
+- Large projects are read in up to `AGENT_MAX_BATCHES` calls per agent and report their coverage. `task_rows.py` finds blocked, unowned and overdue CSV rows in code.
 - Evidence check is deterministic code, not another LLM call: an item is `verified` only if its quote appears (ignoring case and spacing) in a retrieved chunk of the named source. The model's own `verified` value is ignored.
 - Risk agent receives today's date (to judge overdue work) and the scope agent's milestones and responsibilities.
 - `scripts/validate_agents.py` scores output against `sample_docs/ground_truth.json` (recall, extra items, unverified evidence).
 
 ## 10. Milestone 3 implementation notes
 - `DocumentationAgent` uses the shared retrieval and JSON validation loop. Drafts contain user stories, risk-register entries, and action items. A quote is verified only against the named source file. Unsupported details are left empty or recorded in `not_found`.
-- The health scorer uses only `verified` findings. Scope clarity awards 25 points for each of four populated scope sections. Timeline risk starts at 100 and subtracts 30/15/5 for each high/medium/low risk. Blockers start at 100 and subtract 25 per blocker and 10 per pending decision. Each dimension is clamped to 0–100; the general score is their rounded mean. With no verified scope evidence it reports insufficient evidence instead of a score. This is a heuristic, not a forecast.
+- The health scorer uses only `verified` findings. Scope clarity awards 25 points for each of four populated scope sections. Timeline risk starts at 100 and subtracts 30/15/5 for each high/medium/low risk. Blockers start at 100 and subtract 25 per blocker and 10 per pending decision. Each dimension is clamped to 0–100; the general score is their rounded mean. Scope and technical risks are not scored. A dimension without usable evidence has no score, and then neither does the project. This is a heuristic, not a forecast.
 - An optional `industry` query parameter selects a general, software, education, healthcare, finance or commerce planning profile. `auto` detects a profile from verified findings. Each profile weights the three dimensions and supplies internal planning targets. The API returns weighted score, target, dimension gaps and evidence drivers so the web dashboard can explain the calculation. These targets are authored heuristics, not measured industry peer benchmarks.
-- The assistant retrieves chunks for the current question and recent user context, then asks the LLM for JSON with source quotes. Code accepts a citation only when that exact source file contains the quote in a retrieved chunk. If none are verified, the assistant declines to assert an answer. Conversation history can clarify a question but is never treated as evidence.
+- The assistant retrieves chunks for the current question and recent user context, then asks the LLM for a list of claims with their own source quotes. Code keeps a claim only when the named file contains its quote and its numbers, dates and recognised names appear in the quote. If none remain, the assistant declines to assert an answer. Conversation history can clarify a question but is never treated as evidence.
 - Offline scripted-LLM tests exercise retrieval and citations over the sample PDF, DOCX, TXT and CSV files. Live-model accuracy and relevance for Milestone 3 remain unmeasured.
 
 The primary Groq model is `openai/gpt-oss-120b`. Select the backup `openai/gpt-oss-20b` manually. Scores from different models are not comparable.

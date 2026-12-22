@@ -1,5 +1,6 @@
 from app.agents.base import BaseAgent
-from app.agents.schemas import RiskResult, ScopeResult
+from app.agents.schemas import Risk, RiskResult, ScopeResult
+from app.agents.task_rows import TaskRow, mentions, name_list
 
 
 class RiskAgent(BaseAgent):
@@ -43,3 +44,24 @@ class RiskAgent(BaseAgent):
         }
         return ("Scope summary extracted earlier (use it for context only; evidence must still be quoted "
                 f"from the documents):\n{brief}")
+
+    def add_rule_findings(self, result: RiskResult, rows: list[TaskRow]) -> None:
+        # One risk per file and problem: a long task list is one ownership gap, not fifty.
+        checks = (
+            ("resource", "medium", "no owner", r"owner|assign", lambda r: r.unowned,
+             "Unowned work may not start or finish on time.", "Assign an owner to each task."),
+            ("schedule", "high", "passed the due date without being closed", r"overdue|late\b|past|behind|delay|slip",
+             lambda r: r.overdue(self.today),
+             "Later work and milestones may slip.", "Agree a new date or reduce scope for each task."),
+        )
+        found = list(result.risks)
+        for source in dict.fromkeys(row.source for row in rows):
+            for category, severity, label, words, test, forecast, mitigation in checks:
+                missed = [r for r in rows if r.source == source and not r.closed and test(r)
+                          and not mentions(found, r, words)]
+                if missed:
+                    count = f"{len(missed)} open task" + ("s have " if len(missed) > 1 else " has ")
+                    result.risks.append(Risk(
+                        description=f"{count}{label}: {name_list(missed)}.", category=category,
+                        severity=severity, forecast=forecast, suggested_mitigation=mitigation,
+                        evidence=missed[0].text, source=source, verified=True, origin="rule"))

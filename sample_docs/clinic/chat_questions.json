@@ -1,0 +1,18 @@
+[
+  {"question":"Who leads backend development?", "expect":[["tomas"]]},
+  {"question":"Who approves releases?", "expect":[["callum"]]},
+  {"question":"What is the target for missed appointments?", "expect":[["9 percent","9%"]]},
+  {"question":"When does the pilot start?", "expect":[["23 april","april 23"]]},
+  {"question":"How long before an appointment is the SMS reminder sent?", "expect":[["48"]]},
+  {"question":"How long is a held booking time kept without confirmation?", "expect":[["10 minutes","ten minutes"]]},
+  {"question":"How many concurrent patients must the portal support?", "expect":[["1200","1,200"]]},
+  {"question":"Are video consultations included?", "expect":[["excluded","not included","out of scope"]]},
+  {"question":"Why can't load testing start?", "expect":[["test environment"]]},
+  {"question":"What decision is pending about appointment data?", "expect":[["cloud"]]},
+  {"question":"What are our biggest risks?", "expect":[["contract","import","test environment","security review","behind"]]},
+  {"question":"Are we on track?", "expect":[["behind","blocked","failed","cannot","not been signed"]]},
+  {"question":"What is the project budget?", "expect":[]},
+  {"question":"Which company supplies the medical record system?", "expect":[]},
+  {"question":"What is the name of the messaging supplier?", "expect":[]},
+  {"question":"How many patients does the clinic group have?", "expect":[]}
+]
