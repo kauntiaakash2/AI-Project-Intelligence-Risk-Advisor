@@ -172,6 +172,25 @@ def test_extra_batches_are_filled_by_relevance(tmp_path):
     assert len(kb.chunks()) in asked
 
 
+def test_copied_register_lines_are_reported_once_and_named(tmp_path):
+    kb = index(tmp_path, "copied", t_csv=(
+        "Task_ID,Task,Owner,Due,Status,Note\nT-1,Build export,Ana,2099-01-01,Blocked,Awaiting approval\n"
+        "T-2,Verify export,Ana,2099-01-01,Blocked,Awaiting approval\nT-3,Build login,Ana,2099-01-01,In Progress,Underway\n"),
+        u_txt="T-1: Blocked | T-3: In Progress | Export works. Build export cannot start until finance signs the rules.")
+    note = {"source": "u.txt"}
+    reply = {"blockers": [
+        {"description": "Finance has not signed the rules for Build export",
+         "evidence": "Build export cannot start until finance signs the rules.", **note},
+        {"description": "T-1: Blocked", "evidence": "T-1: Blocked", **note},
+        {"description": "T-1: Blocked", "evidence": "T-1: Blocked | T-3: In Progress", **note},
+        {"description": "Awaiting approval", "affected_work": "Verify export", "evidence": "Awaiting approval", "source": "t.csv"}],
+        "action_items": [{"task": "Export works.", "evidence": "T-3: In Progress | Export works.", **note}]}
+    result = BlockerAgent(kb, FakeLLM(json.dumps(reply)), today=TODAY).run()
+    assert [b.description for b in result.blockers] == [
+        "Finance has not signed the rules for Build export", "Build export: T-1: Blocked", "Verify export: Awaiting approval"]
+    assert result.action_items == []
+
+
 # ---- 2. health ----
 def _analysis(risks=(), blockers=(), **coverage):
     cover = {"coverage": coverage} if coverage else {}
