@@ -1,5 +1,6 @@
 from app.agents.base import BaseAgent
-from app.agents.schemas import BlockerResult
+from app.agents.schemas import Blocker, BlockerResult
+from app.agents.task_rows import TaskRow, mentions
 
 
 class BlockerAgent(BaseAgent):
@@ -27,3 +28,11 @@ class BlockerAgent(BaseAgent):
                          "evidence": "...", "source": "..."}],
   "not_found": ["..."]
 }"""
+
+    def add_rule_findings(self, result: BlockerResult, rows: list[TaskRow]) -> None:
+        found = list(result.blockers)
+        result.blockers += [
+            Blocker(description=f"{row.name} is marked as blocked in the task list.",
+                    affected_work=row.name, owner=row.stated_owner,
+                    evidence=row.text, source=row.source, verified=True, origin="rule")
+            for row in rows if row.blocked and not mentions(found, row)]

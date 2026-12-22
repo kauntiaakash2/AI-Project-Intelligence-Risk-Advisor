@@ -74,6 +74,10 @@ class KnowledgeBase:
                 break
         return unique_hits
 
+    def chunks(self) -> list[dict]:
+        """Every indexed chunk, ordered by filename and position."""
+        return self.store.all_chunks()
+
     def documents(self) -> list[dict]:
         return self.store.list_documents()
 

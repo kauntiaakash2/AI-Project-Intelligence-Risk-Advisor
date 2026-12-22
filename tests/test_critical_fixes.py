@@ -1,0 +1,266 @@
+"""Regression tests for silent data loss, over-optimistic scores and unsupported chat claims."""
+import datetime as dt
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from app.agents.assistant import answer_question
+from app.agents.blocker_agent import BlockerAgent
+from app.agents.health import score_project_health
+from app.agents.risk_agent import RiskAgent
+from app.agents.scope_agent import ScopeAgent
+from app.agents.task_rows import parse_date
+from app.ingestion.loader import load_document
+from app.ingestion.parsers import IngestionError
+from app.rag.pipeline import KnowledgeBase
+from scripts import make_clinic_samples
+
+TODAY = dt.date(2026, 7, 1)
+
+
+class FakeLLM:
+    def __init__(self, reply="{}"):
+        self.reply, self.prompts = reply, []
+
+    def generate(self, system, prompt):
+        self.prompts.append(prompt)
+        return self.reply(prompt) if callable(self.reply) else self.reply
+
+
+def index(tmp_path, project, **files):
+    kb = KnowledgeBase(project)
+    for name, content in files.items():
+        path = tmp_path / name.replace("_", ".")
+        path.write_bytes(content if isinstance(content, bytes) else content.encode())
+        kb.ingest_file(path)
+    return kb
+
+
+def load(tmp_path, name, content):
+    path = tmp_path / name
+    path.write_bytes(content if isinstance(content, bytes) else content.encode())
+    return load_document(path)
+
+
+# ---- 1. coverage of large projects ----
+@pytest.fixture
+def big(tmp_path):
+    rows = [f"T{i},Build module {i},{'' if i % 50 == 0 else 'Asha'},{'Blocked' if i % 9 == 0 else 'In Progress'},"
+            f"2026-{'06' if i % 100 == 0 else '08'}-10" for i in range(1, 301)]
+    return index(tmp_path, "big", tasks_csv="ID,Task,Owner,Status,Due\n" + "\n".join(rows))
+
+
+def test_every_blocked_row_is_found_in_a_large_task_list(big):
+    result = BlockerAgent(big, FakeLLM(), today=TODAY).run()
+    assert {b.affected_work for b in result.blockers} == {f"Build module {i}" for i in range(9, 301, 9)}
+    assert len(result.blockers) == 33
+    assert all(b.verified and b.origin == "rule" and b.evidence.startswith("ID: T") for b in result.blockers)
+
+
+def test_unowned_and_overdue_rows_become_one_risk_each(big):
+    risks = {r.category: r for r in RiskAgent(big, FakeLLM(), today=TODAY).run().risks}
+    assert risks["resource"].description.startswith("6 open tasks have no owner: Build module 50,")
+    assert risks["schedule"].description.startswith("3 open tasks have passed the due date")
+    assert risks["schedule"].severity == "high"
+
+
+def test_batches_cover_all_chunks_and_partial_reading_is_reported(big, monkeypatch):
+    monkeypatch.setenv("AGENT_MAX_BATCHES", "50")
+    llm = FakeLLM()
+    full = ScopeAgent(big, llm).run()
+    seen = set(re.findall(r"ID: (T\d+) ", "".join(llm.prompts)))
+    assert len(seen) == 300 and len(llm.prompts) > 1
+    assert not full.coverage.partial and full.coverage.chunks_used == full.coverage.chunks_total
+
+    monkeypatch.setenv("AGENT_MAX_BATCHES", "1")
+    llm = FakeLLM()
+    part = ScopeAgent(big, llm).run()
+    assert len(llm.prompts) == 1 and part.coverage.partial
+    assert part.coverage.chunks_used < part.coverage.chunks_total and part.coverage.task_rows_checked == 300
+
+
+def test_batch_results_are_verified_then_merged(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MAX_CONTEXT_WORDS", "1")            # one chunk per prompt
+    kb = index(tmp_path, "merge", a_txt="The launch goal is 200 users.", b_txt="Riya leads the backend team.")
+    goal = {"description": "200 users", "evidence": "The launch goal is 200 users.", "source": "a.txt"}
+
+    def reply(prompt):
+        if "Riya" in prompt:                                      # repeats the goal without its context
+            return json.dumps({"goals": [goal], "not_found": ["no goal stated"], "responsibilities": [
+                {"person": "Riya", "role_or_task": "backend", "evidence": "Riya leads the backend team.",
+                 "source": "b.txt"}]})
+        return json.dumps({"goals": [goal], "not_found": ["no owner stated"]})
+
+    result = ScopeAgent(kb, FakeLLM(reply)).run()
+    assert [g.verified for g in result.goals] == [True]
+    assert [r.person for r in result.responsibilities] == ["Riya"]
+    assert "no goal stated" not in result.not_found and "no owner stated" not in result.not_found
+    assert any("milestones" in text for text in result.not_found)
+
+
+def test_rules_do_not_repeat_model_findings_or_flag_closed_rows(tmp_path):
+    kb = index(tmp_path, "rules", t_csv=(
+        "Task,Owner,Status,Due\nLogin,,Blocked,2026-08-01\nPay,,Done,2026-01-01\n"
+        "Search,Ravi,Not blocked,2026-08-01\nDeploy,Asha,Blocked,2026-08-01\n"))
+    row = "Task: Login | Owner: (blank) | Status: Blocked | Due: 2026-08-01"
+    model = {"blockers": [{"description": "Login is stuck", "evidence": row, "source": "t.csv", "origin": "rule"}]}
+    blockers = BlockerAgent(kb, FakeLLM(json.dumps(model)), today=TODAY).run().blockers
+    assert [(b.description, b.origin) for b in blockers] == [
+        ("Login is stuck", "model"), ("Deploy is marked as blocked in the task list.", "rule")]
+    risks = RiskAgent(kb, FakeLLM(), today=TODAY).run().risks
+    assert [r.description for r in risks] == ["1 open task has no owner: Login."]
+
+
+def test_csv_without_task_columns_adds_no_findings(tmp_path):
+    kb = index(tmp_path, "prices", p_csv="Product,Price\nBlocked drain kit,5\n")
+    result = BlockerAgent(kb, FakeLLM()).run()
+    assert result.blockers == [] and result.coverage.task_rows_checked == 0
+
+
+def test_ambiguous_dates_are_not_guessed():
+    assert parse_date("03/04/2026") is None and parse_date("soon") is None
+    assert parse_date("25/12/2026") == parse_date("12/25/2026") == parse_date("25 Dec 2026") == dt.date(2026, 12, 25)
+
+
+# ---- 2. health ----
+def _analysis(risks=(), blockers=(), **coverage):
+    cover = {"coverage": coverage} if coverage else {}
+    return {"scope": {"goals": [{"verified": True}], **cover}, "risks": {"risks": list(risks), **cover},
+            "blockers": {"blockers": list(blockers), "pending_decisions": [], **cover}}
+
+
+FULL = {"partial": False, "chunks_used": 2, "chunks_total": 2}
+PART = {"partial": True, "chunks_used": 2, "chunks_total": 9}
+
+
+def test_unverified_findings_do_not_produce_a_perfect_score():
+    bad = [{"verified": False, "severity": "high", "category": "schedule"}] * 4
+    result = score_project_health(_analysis(bad, bad, **FULL))
+    assert result["score"] is None and result["status"] == "insufficient_evidence"
+    for key in ("timeline_risk", "blockers"):
+        assert result["dimensions"][key]["score"] is None and result["dimensions"][key]["unverified"] == 4
+    assert result["dimensions"]["scope_clarity"]["score"] == 25
+    assert "Timeline health" in result["method"]
+
+
+def test_agent_that_did_not_run_has_no_score():
+    result = score_project_health({"scope": {"goals": [{"verified": True}]}})
+    assert result["score"] is None and "has not run" in result["method"]
+
+
+def test_partial_reading_needs_findings_and_lowers_confidence():
+    assert score_project_health(_analysis(**PART))["score"] is None
+    risk = {"verified": True, "severity": "high", "category": "schedule"}
+    found = score_project_health(_analysis([risk], [{"verified": True}], **PART))
+    assert found["score"] is not None and found["confidence"] == "low"
+    assert score_project_health(_analysis(**FULL))["confidence"] == "high"
+
+
+def test_timeline_leaves_out_scope_and_technical_risks():
+    risks = [{"verified": True, "severity": "high", "category": c} for c in ("technical", "scope", "other")]
+    timeline = score_project_health(_analysis(risks, **FULL))["dimensions"]["timeline_risk"]
+    assert timeline["score"] == 70 and len(timeline["unscored_risks"]) == 2
+
+
+# ---- 3. chat ----
+NOTE = "The login page is due on 10 July 2026. Ravi owns payments. Arjun tests search. The team may slip a week."
+
+
+def ask(tmp_path, *claims, legacy=None):
+    kb = index(tmp_path, "chat", m_txt=NOTE)
+    reply = legacy or {"claims": [{"text": text, "citations": [{"source": "m.txt", "evidence": quote}]}
+                                  for text, quote in claims]}
+    return answer_question(kb, FakeLLM(json.dumps(reply)), "Status?")
+
+
+def test_false_claim_is_removed_and_true_claim_kept(tmp_path):
+    result = ask(tmp_path, ("Login is due on 10 July.", "The login page is due on 10 July 2026."),
+                 ("The budget is $5M and the CEO quit.", "The budget is $5M and the CEO quit."),
+                 ("The budget is $5M.", "Ravi owns payments."))
+    assert result["answer"] == "Login is due on 10 July." and result["grounded"]
+    assert result["dropped_claims"] == 2 and len(result["claims"]) == 1
+
+
+@pytest.mark.parametrize("claim,quote,supported", [
+    ("Login is due 2026-07-10.", "The login page is due on 10 July 2026.", True),
+    ("Login is due on 12 July.", "The login page is due on 10 July 2026.", False),
+    ("Login is due on 10 August.", "The login page is due on 10 July 2026.", False),
+    ("Bob owns payments.", "Ravi owns payments.", False),
+    ("Arjun handles payments.", "Ravi owns payments.", False),
+    ("Payments are owned by Ravi.", "Ravi owns payments.", True),
+    ("Work may slip by one week.", "The team may slip a week.", True),
+    ("According to the notes, Ravi owns payments.", "Ravi owns payments.", True),
+])
+def test_claim_details_must_appear_in_the_quote(tmp_path, claim, quote, supported):
+    assert ask(tmp_path, (claim, quote))["grounded"] is supported
+
+
+def test_single_answer_reply_is_checked_as_one_claim(tmp_path):
+    mixed = {"answer": "Login is due 10 July. The budget is $5M.",
+             "citations": [{"source": "m.txt", "evidence": "The login page is due on 10 July 2026."}]}
+    assert not ask(tmp_path, legacy=mixed)["grounded"]
+    assert not ask(tmp_path, legacy={"claims": []})["grounded"]
+
+
+# ---- 4. text decoding ----
+@pytest.mark.parametrize("text", ["Rahul can’t finish the API", "Rahul can’t finish the API!"])
+@pytest.mark.parametrize("encoding", ["cp1252", "utf-8", "utf-8-sig", "utf-16"])
+def test_text_encodings(tmp_path, text, encoding):
+    assert load(tmp_path, "n.txt", text.encode(encoding)).text == text
+    assert text in load(tmp_path, "n.csv", f"Note,Owner\n{text},Asha\n".encode(encoding)).text
+
+
+# ---- 5. CSV structure ----
+@pytest.mark.parametrize("delimiter", [";", "\t", "|", ","])
+def test_delimiters(tmp_path, delimiter):
+    rows = [["Task", "Owner", "Due"], ["Login", "Asha", "1 Aug"], ["Pay", "", "2 Aug"]]
+    doc = load(tmp_path, "t.csv", "\n".join(delimiter.join(r) for r in rows))
+    assert doc.sections[1].text == "Task: Pay | Owner: (blank) | Due: 2 Aug" and not doc.metadata["warnings"]
+
+
+def test_semicolon_file_with_commas_in_values(tmp_path):
+    doc = load(tmp_path, "t.csv", "Task;Owner;Due\nLogin;Asha;1 Aug, late\nPay;;2 Aug\n")
+    assert doc.sections[0].text == "Task: Login | Owner: Asha | Due: 1 Aug, late"
+
+
+def test_uneven_rows_keep_their_columns_and_warn(tmp_path):
+    doc = load(tmp_path, "t.csv", "Task,Owner\nLogin,Asha,extra\nPay,Ravi\nShip\nEnd,Meera,\n")
+    assert [s.text for s in doc.sections] == [
+        "Task: Login | Owner: Asha | Extra cell: extra", "Task: Pay | Owner: Ravi",
+        "Task: Ship | Owner: (blank)", "Task: End | Owner: Meera"]
+    assert "Row(s) 2, 4 " in doc.metadata["warnings"][0]
+
+
+def test_quoted_csv_values(tmp_path):
+    doc = load(tmp_path, "t.csv", '\n"Task, name",Owner\n"Login\nscreen","A ""B"", C"\n')
+    assert doc.sections[0].text == 'Task, name: Login screen | Owner: A "B", C'
+    loose = load(tmp_path, "l.csv", 'Task,Owner\n"Big" launch,Asha\n')
+    assert "launch | Owner: Asha" in loose.text and loose.metadata["warnings"]
+    with pytest.raises(IngestionError):
+        load(tmp_path, "bad.csv", 'Task,Owner\n"Login,Asha\nPay,Ravi\n')
+    with pytest.raises(IngestionError):
+        load(tmp_path, "none.csv", "Task,Owner\n\n")
+
+
+# ---- 6. larger validation project ----
+def test_clinic_samples_exercise_retrieval_and_match_their_answer_keys(monkeypatch, tmp_path):
+    committed = Path("sample_docs/clinic").resolve()
+    monkeypatch.setattr(make_clinic_samples, "OUT", tmp_path)
+    make_clinic_samples.main()
+    kb, text = KnowledgeBase("clinic"), ""
+    for name in ("clinic_proposal.pdf", "clinic_requirements.docx", "review_notes.txt", "clinic_tasks.csv"):
+        doc = load_document(tmp_path / name)
+        assert load_document(committed / name).text == doc.text      # committed files are current
+        text += " ".join(doc.text.lower().split()) + "\n"
+        kb.ingest_file(tmp_path / name)
+    assert {s.page for s in load_document(tmp_path / "clinic_proposal.pdf").sections} == {1, 2, 3}
+    assert len(kb.chunks()) > 10
+    questions = json.loads((committed / "chat_questions.json").read_text())
+    assert sum(not q["expect"] for q in questions) == 4
+    for question in questions:
+        for group in question["expect"]:
+            assert any(option in text for option in group), question
+    result = BlockerAgent(kb, FakeLLM()).run()
+    assert [b.evidence[4:10] for b in result.blockers] == ["CP-017", "CP-046", "CP-078", "CP-103"]

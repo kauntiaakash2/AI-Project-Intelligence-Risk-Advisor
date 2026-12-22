@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import re
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.agents.base import GROUNDING_RULES, _parse_json
+from app.agents.claims import unsupported_details
 from app.agents.llm import AgentError, LLMClient
 from app.config import get_settings
 from app.rag.pipeline import KnowledgeBase
@@ -16,9 +17,21 @@ class Citation(BaseModel):
     evidence: str = Field(min_length=1)
 
 
-class Answer(BaseModel):
-    answer: str = Field(min_length=1)
+class Claim(BaseModel):
+    text: str = Field(min_length=1)
     citations: list[Citation] = Field(default_factory=list)
+
+
+class Answer(BaseModel):
+    claims: list[Claim]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _single_answer(cls, data):
+        """Some models still reply with one answer and shared citations. Check that as a single claim."""
+        if isinstance(data, dict) and "claims" not in data and data.get("answer"):
+            return {"claims": [{"text": data["answer"], "citations": data.get("citations") or []}]}
+        return data
 
 
 def _norm(text: str) -> str:
@@ -42,7 +55,7 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
     hits = kb.retrieve(search, settings.agent_k_per_query)
     if not hits:
         return {"answer": "I couldn't find relevant uploaded documents for this question.",
-                "citations": [], "grounded": False}
+                "citations": [], "grounded": False, "claims": [], "dropped_claims": 0}
 
     kept = []
     word_count = 0
@@ -56,9 +69,11 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
     prompt = (
         "Answer the latest question using ONLY the retrieved project document context. "
         "Conversation history may clarify the question, but is not evidence. If the context does not "
-        "answer it, say that the documents do not say. Return ONLY JSON in this shape: "
-        '{"answer":"...","citations":[{"source":"filename","evidence":"exact quote"}]}. '
-        "Cite each factual claim with a word-for-word quote from its source.\n\n"
+        "answer it, return an empty claims list. Return ONLY JSON in this shape: "
+        '{"claims":[{"text":"...","citations":[{"source":"filename","evidence":"exact quote"}]}]}. '
+        "Put each factual statement in its own claim, in reading order, as one complete sentence. "
+        "Give every claim its own word-for-word quotes. Every number, date and name in a claim must "
+        "appear in that claim's quotes.\n\n"
         f"Conversation history:\n{conversation}\n\nQuestion: {question}\n\nContext:\n{_context(kept)}"
     )
     for attempt in range(2):
@@ -71,15 +86,23 @@ def answer_question(kb: KnowledgeBase, llm: LLMClient, question: str,
                 raise AgentError("Assistant did not return valid JSON after retry.") from exc
             prompt += "\n\nYour previous reply was invalid. Return only the requested JSON object."
 
-    verified = []
-    for citation in result.citations:
-        quote = _norm(citation.evidence)
-        if len(quote) < 8:
-            continue
-        if any(hit["metadata"]["filename"] == citation.source and quote in _norm(hit["text"])
-               for hit in kept):
-            verified.append({"source": citation.source, "evidence": citation.evidence})
-    if not verified:
+    context = "\n".join(hit["text"] for hit in kept)
+    claims = []
+    for claim in result.claims:
+        quotes = []
+        for citation in claim.citations:
+            quote = _norm(citation.evidence)
+            if len(quote) >= 8 and any(hit["metadata"]["filename"] == citation.source
+                                       and quote in _norm(hit["text"]) for hit in kept):
+                quotes.append({"source": citation.source, "evidence": citation.evidence})
+        if quotes and not unsupported_details(claim.text, quotes, context):
+            claims.append({"text": claim.text.strip(), "citations": quotes})
+    dropped = len(result.claims) - len(claims)
+    if not claims:
         return {"answer": "I couldn't verify an answer in the uploaded documents.",
-                "citations": [], "grounded": False}
-    return {"answer": result.answer, "citations": verified, "grounded": True}
+                "citations": [], "grounded": False, "claims": [], "dropped_claims": dropped}
+    citations = []
+    for claim in claims:
+        citations += [quote for quote in claim["citations"] if quote not in citations]
+    return {"answer": " ".join(claim["text"] for claim in claims), "citations": citations,
+            "grounded": True, "claims": claims, "dropped_claims": dropped}

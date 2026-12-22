@@ -1,9 +1,9 @@
 """Format-specific parsers. Each returns (sections, metadata)."""
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
-
-import pandas as pd
 
 from app.models import Section
 
@@ -74,50 +74,94 @@ def parse_docx(path: Path) -> tuple[list[Section], dict]:
     return sections, {"warnings": []}
 
 
+def _decode(raw: bytes) -> str:
+    """Decode text. UTF-16 needs a BOM: without one, almost any even-length file "decodes" as UTF-16."""
+    encodings = ("utf-16",) if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-8-sig", "cp1252", "latin-1")
+    for enc in encodings:
+        try:
+            return raw.decode(enc)
+        except UnicodeError:
+            continue
+    raise IngestionError("File could not be decoded as text.")
+
+
+def _read_rows(text: str, delimiter: str) -> tuple[list[list[str]], bool]:
+    """Return (records, clean). Loosely quoted files are still read, but an unclosed quote is an error."""
+    def read(strict: bool) -> list[list[str]]:
+        return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=strict))
+    try:
+        return read(True), True
+    except csv.Error as exc:
+        if "unexpected end" in str(exc):
+            raise
+        return read(False), False
+
+
+def _parse_rows(text: str) -> tuple[list[list[str]], bool]:
+    """Pick the delimiter that splits the header and agrees best with the rows below it."""
+    best = None
+    error: Exception | None = None
+    for delimiter in (",", ";", "\t", "|"):
+        try:
+            rows, clean = _read_rows(text, delimiter)
+        except csv.Error as exc:
+            error = exc
+            continue
+        filled = [row for row in rows if any(cell.strip() for cell in row)]
+        width = len(filled[0]) if filled else 0
+        matching = sum(len(row) == width for row in filled[1:]) / max(1, len(filled) - 1)
+        # A one-column reading only wins when no delimiter splits the header.
+        rank = (width > 1, matching, width)
+        if best is None or rank > best[0]:
+            best = (rank, rows, clean)
+    if best is None:
+        raise IngestionError(f"Could not read CSV: {error}") from error
+    return best[1], best[2]
+
+
 def parse_csv(path: Path) -> tuple[list[Section], dict]:
     """Turn each row into a readable 'Column: value | Column: value' line.
 
     Raw CSV text embeds poorly; labelled rows keep column meaning attached to values.
     """
-    df = None
-    for enc in ("utf-8-sig", "latin-1"):
-        try:
-            df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding=enc)
-            break
-        except UnicodeDecodeError:
-            continue
-        except Exception as exc:
-            raise IngestionError(f"Could not read CSV: {exc}") from exc
-    if df is None:
-        raise IngestionError("Could not decode CSV (tried UTF-8 and Latin-1).")
-    if df.empty:
+    rows, clean = _parse_rows(_decode(path.read_bytes()))
+    warnings = [] if clean else ["CSV has irregular quoting; check the imported values."]
+
+    def tidy(cell: str) -> str:
+        return " ".join(cell.split())                      # one record stays on one line
+
+    records = [(number, [tidy(cell) for cell in row]) for number, row in enumerate(rows, start=1)]
+    records = [(number, row) for number, row in records if any(row)]     # skip completely empty rows
+    if len(records) < 2:
         raise IngestionError("CSV has no data rows.")
 
-    df.columns = [str(c).strip() for c in df.columns]
+    header = records[0][1]
+    while header and not header[-1]:                       # a trailing delimiter is not a column
+        header.pop()
+    columns = [name or f"Column {i}" for i, name in enumerate(header, start=1)]
     sections: list[Section] = []
-    for _, row in df.iterrows():
-        if not any(str(v).strip() for v in row.values):
-            continue                                   # skip completely empty rows
+    uneven: list[int] = []
+    for number, row in records[1:]:
+        extra = [cell for cell in row[len(columns):] if cell]
+        if extra or len(row) < len(columns):
+            uneven.append(number)
+        row = row[:len(columns)] + [""] * (len(columns) - len(row))
         # Keep blank cells visible so the agents can see "no owner" / "no dependency"
-        parts = [f"{col}: {str(val).strip() or '(blank)'}" for col, val in row.items()]
+        parts = [f"{col}: {val or '(blank)'}" for col, val in zip(columns, row)]
+        parts += [f"Extra cell: {cell}" for cell in extra]
         sections.append(Section(text=" | ".join(parts), kind="row"))
-    if not sections:
-        raise IngestionError("CSV rows are all empty.")
-    return sections, {"row_count": len(df), "columns": list(df.columns), "warnings": []}
+    if uneven:
+        shown = ", ".join(map(str, uneven[:10])) + (f" and {len(uneven) - 10} more" if len(uneven) > 10 else "")
+        warnings.append(f"Row(s) {shown} do not have {len(columns)} cells like the header; check for unquoted "
+                        "delimiters or missing values.")
+    return sections, {"row_count": len(sections), "columns": columns, "warnings": warnings}
 
 
 def parse_text(path: Path) -> tuple[list[Section], dict]:
-    raw = path.read_bytes()
-    text = None
-    for enc in ("utf-8-sig", "utf-16", "latin-1"):
-        try:
-            text = raw.decode(enc)
-            break
-        except UnicodeError:
-            continue
-    if text is None or not text.strip():
-        raise IngestionError("Text file is empty or could not be decoded.")
-    return [Section(text=text.strip(), kind="text")], {"warnings": []}
+    text = _decode(path.read_bytes()).strip()
+    if not text:
+        raise IngestionError("Text file is empty.")
+    return [Section(text=text, kind="text")], {"warnings": []}
 
 
 PARSERS = {

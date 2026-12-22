@@ -70,6 +70,7 @@ uvicorn app.main:app --reload
 
 ```bash
 python -m scripts.make_samples            # regenerates the four sample documents
+python -m scripts.make_clinic_samples     # regenerates the larger validation project
 python -m scripts.ingest_cli --project demo --add sample_docs/proposal.pdf sample_docs/srs.docx sample_docs/meeting_notes.txt sample_docs/tasks.csv --list
 python -m scripts.ingest_cli --project demo --query "Which tasks have no owner?" -k 3
 python -m scripts.run_agents --project demo --out outputs/demo.json
@@ -132,8 +133,9 @@ All values go in `.env` (see `.env.example`).
 | `AGENT_K_PER_QUERY` | `3` | Chunks retrieved per search; lower it (for example 2) if you hit free-tier rate limits |
 | `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` | `sentence-transformers`, `all-MiniLM-L6-v2` | Embeddings; `hash` is for offline tests only |
 | `CHUNK_MAX_WORDS`, `CHUNK_OVERLAP_WORDS` | `200`, `30` | Chunk size and overlap |
-| `AGENT_MAX_CONTEXT_WORDS` | `1200` | Retrieved word budget, with at least one chunk when available |
-| `INSIGHTS_AGENT_PAUSE_SECONDS` | `0` | Delay between refresh agents. The sample configuration recommends 20 seconds. |
+| `AGENT_MAX_CONTEXT_WORDS` | `1200` | Word budget for each model call, with at least one chunk when available |
+| `AGENT_MAX_BATCHES` | `5` | Most model calls per agent on large projects; the UI warns when a project needs more |
+| `INSIGHTS_AGENT_PAUSE_SECONDS` | `0` | Delay between refresh agents and between batches of one agent. The sample configuration recommends 20 seconds. |
 | `MAX_UPLOAD_MB` | `20` | Upload size limit |
 | `CHROMA_PATH`, `UPLOAD_DIR` | `data/chroma`, `data/uploads` | Where data is stored |
 
@@ -164,11 +166,11 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The repository suite passed 96 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
+The repository suite passed 137 tests using scripted doubles and deterministic checks. The tests run offline with the hash embedder and a scripted fake LLM, so no API key or model download is needed.
 
 ## Milestone 3
 
-Use the web UI to generate project-document drafts, calculate a project health score, or ask follow-up questions about uploaded files. The Q&A API accepts `{"question": "Are we on track?", "history": []}`. Each answer includes source quotes checked against retrieved chunks; when no quote can be verified, it returns no asserted answer.
+Use the web UI to generate project-document drafts, calculate a project health score, or ask follow-up questions about uploaded files. The Q&A API accepts `{"question": "Are we on track?", "history": []}`. Each answer is built from separate claims. A claim is removed unless its quote is found in the named file and its numbers, dates and names appear in that quote. When no claim passes, no answer is asserted.
 
 After ingesting documents into `demo`, the three Milestone 3 API operations can also be called directly:
 
@@ -180,7 +182,7 @@ curl -X POST http://127.0.0.1:8000/projects/demo/ask \
   -d '{"question":"What are our biggest risks?","history":[]}'
 ```
 
-The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. It counts only findings whose evidence quote was verified. An empty project or one with no verified scope evidence has no score. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
+The health score is a 0–100 heuristic: equal parts scope clarity, timeline risk and blockers. It counts only findings whose evidence quote was verified. A project has no score when any dimension lacks usable evidence, for example when an agent returned only unverified findings. Each result states its confidence. The method and dimension scores are returned with the result. A score is not a delivery forecast. Generated drafts and answers still need human review for correct interpretation.
 
 The web dashboard also shows a weighted score for a selected industry profile (general, software, education, healthcare, finance or commerce). Automatic selection uses verified document findings; the profile can be chosen manually. A radar graph compares the three dimensions with their profile targets; hover over a node or focus it with the keyboard to see the score, target and difference. Other views show weighted score contributions, scope evidence coverage, point deductions, dimension gaps, verified risk mix, and the findings behind the calculation. Targets are **internal planning thresholds**, not measured industry peer averages. Use `POST /projects/{project_id}/health-score?industry=software` to select a profile through the API.
 
@@ -199,6 +201,7 @@ Offline tests cover Q&A retrieval and citation checks on the bundled PDF, DOCX, 
 - Scanned PDFs are not supported (no OCR); they are rejected with a clear message.
 - The embedding model is English-focused.
 - Uploading a changed file with the same name replaces its older version in that project. Search results also remove exact duplicate text from the same filename.
+- Text files indexed before encoding and CSV fixes keep their old text. Upload them again to correct it.
 - Agent output varies slightly between runs, and results should be reviewed by a person.
 
 ## Milestone 4
