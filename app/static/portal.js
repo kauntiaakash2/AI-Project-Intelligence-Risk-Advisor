@@ -1652,7 +1652,7 @@ function initDashboard() {
   async function load(refresh) {
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
-    showStatus(status, refresh ? "Updating insights…" : "Loading saved analysis…");
+    showStatus(status, refresh ? "Updating insights… This can take several minutes on a free Groq plan. It continues if you leave this page." : "Loading saved analysis…");
     try {
       const data = refresh
         ? await request(projectPath("/insights/refresh"), { method: "POST" })

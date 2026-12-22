@@ -3,14 +3,18 @@ import datetime as dt
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 
+from app import main
 from app.agents.assistant import answer_question
 from app.agents.base import quotes_row
 from app.agents.blocker_agent import BlockerAgent
 from app.agents.documentation_agent import DocumentationAgent
 from app.agents.health import score_project_health
+from app.agents.llm import AgentError, GroqClient, ReplyCache
 from app.agents.risk_agent import RiskAgent
 from app.agents.scope_agent import ScopeAgent
 from app.agents.task_rows import parse_date, task_rows
@@ -357,3 +361,61 @@ def test_clinic_samples_exercise_retrieval_and_match_their_answer_keys(monkeypat
             assert any(option in text for option in group), question
     result = BlockerAgent(kb, FakeLLM()).run()
     assert [b.evidence[4:10] for b in result.blockers] == ["CP-017", "CP-046", "CP-078", "CP-103"]
+
+
+# ---- provider limits ----
+
+def _minute_limited(times, reply='{"blockers": []}'):
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        if len(calls) <= times:
+            raise RuntimeError("Error code: 429 - tokens per minute (TPM): Limit 8000, Used 4511, Requested 6125. "
+                               "Please try again in 19.77s. Upgrade to Dev Tier")
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply))])
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    return GroqClient("k", "m", client=client), calls
+
+
+def test_minute_limit_is_waited_out_with_a_plain_message_at_the_end(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr("app.agents.llm.time.sleep", sleeps.append)
+    client, calls = _minute_limited(5)
+    assert client.generate("s", "u") == '{"blockers": []}'
+    assert len(calls) == 6 and sleeps == [pytest.approx(20.77)] * 5
+    client, _ = _minute_limited(99)
+    with pytest.raises(AgentError, match="per-minute limit") as error:
+        client.generate("s", "u")
+    assert "Error code" not in str(error.value)
+
+
+def test_finished_steps_are_reused_but_changed_documents_are_not(tmp_path, monkeypatch):
+    monkeypatch.setattr(GroqClient, "cache", ReplyCache())
+    kb = index(tmp_path, "reuse", n_txt="Waiting on approval.")
+    client, calls = _minute_limited(0)
+    BlockerAgent(kb, client).run()
+    BlockerAgent(kb, client).run()
+    assert len(calls) == 1
+    index(tmp_path, "reuse", n_txt="Approval arrived.")
+    BlockerAgent(kb, client).run()
+    assert len(calls) == 2
+    bad, bad_calls = _minute_limited(0, reply="not json")
+    for _ in range(2):
+        with pytest.raises(AgentError):
+            RiskAgent(kb, bad).run()
+    assert len(bad_calls) == 4                                  # invalid replies are never kept
+
+
+def test_second_full_analysis_is_refused_while_one_runs(monkeypatch):
+    kb = SimpleNamespace(project_id="busy", documents=lambda: [])
+
+    def nested(*args, **kwargs):
+        with pytest.raises(HTTPException) as error:
+            main._full_analysis(kb, None)
+        assert error.value.status_code == 409
+        return {}
+    monkeypatch.setattr(main, "run_agents", nested)
+    assert main._full_analysis(kb, None) == {}
+    monkeypatch.setattr(main, "run_agents", lambda *a, **k: {"ok": True})
+    assert main._full_analysis(kb, None) == {"ok": True}        # released afterwards
