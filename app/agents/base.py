@@ -45,7 +45,13 @@ def clean_source(source: str) -> str:
 def _parse_json(raw: str) -> dict:
     raw = raw.strip()
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
-    data = json.loads(raw)
+    try:
+        data = json.loads(raw)
+    except ValueError:                                  # tolerate text around the object
+        start, end = raw.find("{"), raw.rfind("}")
+        if start < 0 or end < start:
+            raise
+        data = json.loads(raw[start:end + 1])
     if not isinstance(data, dict):
         raise ValueError("top-level JSON must be an object")
     return data
