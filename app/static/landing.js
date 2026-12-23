@@ -332,7 +332,7 @@ const reveal = new IntersectionObserver((entries) => {
 if (film) reveal.observe(film);
 document
   .querySelectorAll(
-    ".wrap > h2,.display > *, .tour,.tiles > *,#numbers article,#faq details,.pairs > *,#start",
+    ".wrap:not(#creator) > h2,.display > *, .tour,.tiles > *,#numbers article,#faq details,.pairs > *,#start",
   )
   .forEach((el) => {
     el.classList.add("enter");
