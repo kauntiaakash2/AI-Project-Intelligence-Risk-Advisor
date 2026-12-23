@@ -2,7 +2,7 @@
   "name": "project-intelligence-dashboard",
   "private": true,
   "scripts": {
-    "build": "esbuild dashboard.jsx profile.jsx workspace.jsx scroll.js --bundle --minify --jsx=automatic --outdir=../../app/static/assets && tailwindcss -i file-upload.css -o ../../app/static/assets/workspace.css --minify"
+    "build": "esbuild dashboard.jsx profile.jsx workspace.jsx assistant-orb.jsx scroll.js --bundle --minify --jsx=automatic --outdir=../../app/static/assets && tailwindcss -i file-upload.css -o ../../app/static/assets/workspace.css --minify"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.5.0",

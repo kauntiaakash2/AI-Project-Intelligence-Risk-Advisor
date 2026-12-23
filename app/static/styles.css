@@ -1770,6 +1770,7 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
   right: 24px;
   z-index: 60;
   color-scheme: dark;
+  --aura-glass: linear-gradient(170deg, #0a0a0a 38%, #ffa24c99, #ffe0b3, #93f1ff, #3569fa99, #0a0a0a 68%);
   --aura-light: conic-gradient(#7ee6ff, #487aff, #7956fa, #b596ff, #4288ff, #7ee6ff);
 }
 .assistant-launcher {
@@ -1778,29 +1779,15 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
   height: 62px;
   border: 0;
   border-radius: 50%;
-  background: var(--aura-light);
+  background: var(--aura-glass);
   box-shadow: 0 6px 24px #02081f99;
   cursor: pointer;
-  padding: 2px;
+  padding: 0;
   transition: translate .22s ease-out, scale .25s ease;
 }
-.assistant-launcher::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--aura-light);
-  filter: blur(10px);
-  opacity: .58;
-  animation: aura-spin 6s linear infinite;
-}
-.assistant-launcher canvas {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-}
+/* The glass fills 84% of its canvas, so the canvas is larger than the circle it sits in. */
+.aura-orb { position: absolute; inset: -9.52%; }
+.strands-container { position: relative; width: 100%; height: 100%; -webkit-tap-highlight-color: transparent; }
 .assistant-launcher:hover { scale: 1.08; }
 .assistant-launcher[aria-expanded=true] { scale: .88; }
 .assistant-widget {
@@ -1823,6 +1810,8 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
 }
 .assistant-widget[hidden], .assistant-widget-status:empty { display: none; }
 .assistant-widget button { cursor: pointer; font: inherit; color: inherit; }
+/* The gradient above only stands in until the orb is drawn, or where WebGL is unavailable. */
+:is(.assistant-launcher, .aura-avatar):has(canvas) { background: #0a0a0a; }
 .assistant-widget button:focus-visible, .assistant-launcher:focus-visible {
   outline: 2px solid #90caff;
   outline-offset: 2px;
@@ -1832,12 +1821,12 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
 .assistant-widget-head strong { font-size: 16px; }
 .assistant-widget-head div span { display: block; font-size: 12px; color: #becbe4; }
 .aura-avatar {
+  position: relative;
+  flex: none;
   width: 38px;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 32%, #ffffffb0, transparent 45%), var(--aura-light);
-  box-shadow: inset 0 0 8px #d4eaff88, 0 0 24px #547eff55;
-  animation: aura-spin 12s linear infinite;
+  background: var(--aura-glass);
 }
 .assistant-widget .assistant-widget-close, .assistant-widget-form button {
   display: grid;
@@ -1953,7 +1942,6 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
   font-size: 12px;
 }
 @keyframes aura-open { from { opacity: 0; transform: translateY(14px) rotate(2deg) scale(.92); } }
-@keyframes aura-spin { to { rotate: 360deg; } }
 @keyframes aura-dot { to { translate: 0 -4px; opacity: .35; } }
 @media (max-width: 520px) {
   .assistant-widget, .assistant-launcher { right: 16px; }
@@ -1976,7 +1964,7 @@ summary.finding-head > span::before { content: "›"; float: left; margin-left: 
   .assistant-widget-head { padding-block: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .assistant-launcher, .assistant-launcher::before, .assistant-widget, .aura-avatar, .aura-typing i {
+  .assistant-launcher, .assistant-widget, .aura-typing i {
     animation: none;
     transition: none;
   }
