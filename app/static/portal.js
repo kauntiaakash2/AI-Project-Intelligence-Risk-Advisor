@@ -309,6 +309,24 @@ function missingRow(text) {
   return row;
 }
 
+// Opening a finding closes the previous one. Only the list scrolls, so the clicked row stays put
+// unless its details would be cut off below.
+function openOneFinding(list) {
+  list.addEventListener("click", event => {
+    const row = event.target.closest("summary")?.parentElement;
+    if (!row || row.open) return;
+    const top = row.getBoundingClientRect().top;
+    list.querySelectorAll(".finding-item[open]").forEach(other => { other.open = false; });
+    const settle = () => { list.scrollTop += row.getBoundingClientRect().top - top; };
+    settle();
+    requestAnimationFrame(() => {
+      settle();
+      const box = list.getBoundingClientRect(), item = row.getBoundingClientRect();
+      list.scrollTop += Math.max(0, Math.min(item.bottom - box.bottom + 8, item.top - box.top - 8));
+    });
+  });
+}
+
 let findingBoxes = 0;
 const openFindingTabs = {};
 
@@ -325,6 +343,7 @@ function findingBox(name, tabs, title = "") {
   const list = node("div", "finding-scroll");
   list.id = id;
   list.tabIndex = 0;
+  openOneFinding(list);
   const buttons = tabs.map(([label, items], index) => {
     const button = node("button", "", label);
     button.type = "button";
