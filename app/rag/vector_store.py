@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from functools import lru_cache
 
 import chromadb
@@ -23,12 +24,17 @@ def _client(path: str) -> chromadb.ClientAPI:
     return chromadb.PersistentClient(path=path)
 
 
+# Chroma fails if two requests open the same database at once, so the first opens it while others wait.
+_open_lock = threading.Lock()
+
+
 class VectorStore:
     def __init__(self, project_id: str):
         self.project_id = project_id
-        self.col = _client(get_settings().chroma_path).get_or_create_collection(
-            name=_collection_name(project_id), metadata={"hnsw:space": "cosine"}
-        )
+        with _open_lock:
+            self.col = _client(get_settings().chroma_path).get_or_create_collection(
+                name=_collection_name(project_id), metadata={"hnsw:space": "cosine"}
+            )
 
     def add_chunks(self, chunks: list[Chunk], embeddings: list[list[float]],
                    upload: dict | None = None) -> None:

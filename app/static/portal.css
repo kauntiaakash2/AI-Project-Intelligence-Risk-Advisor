@@ -656,9 +656,6 @@
     animation: none;
   }
 }
-.result-cards .item-card:only-child {
-  grid-column: 1 / -1;
-}
 .portal-context {
   width: auto;
 }
@@ -962,3 +959,76 @@ button.heat[aria-pressed=true] { box-shadow: inset 0 0 0 2px white; }
 
 /* Prevent an in-flight anchor animation from overshooting when documents load. */
 html:has(#model-settings:target) { scroll-behavior: auto; }
+
+/* Compact findings: tabs above one scrolling list (findingBox in portal.js). */
+.portal-main .finding-box { display: flex; flex-direction: column; min-width: 0; padding: 18px; border-radius: 20px; }
+.finding-box-head { padding: 0 4px; }
+.finding-box .result-group-title { margin: 0; }
+.finding-box-head p { margin: 2px 0 0; color: var(--ink-muted); font-size: .83rem; }
+.finding-tabs { display: flex; gap: 2px; margin-top: 12px; padding: 4px; overflow-x: auto; background: #ffffff0a; border-radius: 12px; scrollbar-width: none; }
+.finding-tabs button {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--ink-muted);
+  font-size: .84rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.finding-tabs button:hover { color: var(--ink-primary); }
+.finding-tabs button:focus-visible { outline-offset: -3px; }
+.finding-tabs button[aria-selected="true"] { background: #ffffff1c; color: var(--ink-primary); font-weight: 600; }
+.finding-tabs button span { min-width: 22px; padding: 1px 6px; border-radius: 6px; background: #ffffff14; font-size: .74rem; font-variant-numeric: tabular-nums; }
+.finding-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(56vh, 440px);
+  margin-top: 14px;
+  padding: 8px;
+  overflow-y: auto;
+  background: #ffffff06;
+  border-radius: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff30 transparent;
+}
+.finding-scroll:focus-visible { outline-offset: -3px; }
+.finding-item { flex: none; background: #ffffff0a; border-radius: 10px; }
+.finding-item > summary, .finding-missing { display: flex; align-items: flex-start; gap: 12px; padding: 11px 12px; }
+.finding-item > summary { cursor: pointer; border-radius: 10px; list-style: none; font-weight: 400; }
+.finding-item > summary::-webkit-details-marker { display: none; }
+.finding-item > summary:hover { background: #ffffff0c; }
+.finding-item > summary:focus-visible { outline-offset: -3px; }
+.finding-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; }
+.finding-icon svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tone-high { background: var(--danger-bg); color: var(--danger-text); }
+.tone-medium, .tone-review { background: var(--warn-bg); color: var(--warn-text); }
+.tone-low, .tone-verified { background: var(--ok-bg); color: var(--ok-text); }
+.tone-missing { background: #ffffff14; color: var(--ink-muted); }
+.finding-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.finding-text h3 { margin: 0; color: var(--ink-primary); font-size: .9rem; font-weight: 600; line-height: 1.4; }
+.finding-text p { margin: 2px 0 0; color: var(--ink-muted); font-size: .81rem; line-height: 1.45; }
+.finding-missing .finding-text { align-self: center; }
+.finding-item:not([open]) > summary :is(h3, p) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.finding-item:not([open]) > summary p { -webkit-line-clamp: 1; }
+.finding-item[open] > summary p { display: none; }
+.finding-item .badge-row { flex: none; }
+.finding-item .badge-row:empty { display: none; }
+.finding-body { display: grid; gap: 8px; padding: 0 12px 14px 58px; overflow-wrap: anywhere; }
+.agent-findings-panel > .finding-box { border: 0; border-radius: 0; background: none; box-shadow: none; }
+.dashboard-grid { align-items: stretch; }
+.dashboard-grid .finding-scroll { flex: 1 1 auto; }
+@media (max-width: 600px) {
+  .portal-main .finding-box { padding: 14px 10px; }
+  .finding-item > summary { flex-wrap: wrap; }
+  .finding-item .finding-text { flex-basis: calc(100% - 46px); }
+  .finding-item .badge-row { margin-left: 46px; }
+  .finding-body { padding-left: 12px; }
+}

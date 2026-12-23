@@ -264,17 +264,141 @@ function resultCard(title, details, item, severity = null) {
   return card;
 }
 
-function resultGroup(title, items, makeCard) {
-  const panel = node("section", "panel portal-result-group");
-  panel.appendChild(node("h2", "result-group-title", `${title} (${items.length})`));
-  if (!items.length) {
-    panel.appendChild(node("p", "empty-state", "None reported."));
+const findingIcons = {
+  verified: "m6 12.5 4 4 8-9",
+  review: "M12 7v6 M12 16.5v.5",
+  risk: "M12 5 3.5 19.5h17z M12 10.5v4 M12 17v.2",
+  missing: "M8 12h8",
+};
+
+function findingIcon(kind, tone) {
+  const icon = node("span", `finding-icon tone-${tone}`);
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = `<svg viewBox="0 0 24 24"><path d="${findingIcons[kind]}"/></svg>`;
+  return icon;
+}
+
+// One finding: a short summary that opens to the full text and its quote.
+function findingRow(title, details, item, severity = null) {
+  const row = node("details", "finding-item");
+  const summary = node("summary");
+  const level = severity === null ? null : riskLevel(severity);
+  const text = node("div", "finding-text");
+  const facts = details.filter(Boolean);
+  text.append(node("h3", "", title), node("p", "", facts.join(" · ") || `Source: ${item.source || "unknown"}`));
+  const badges = node("div", "badge-row");
+  if (level) badges.appendChild(node("span", `badge badge-${level}`, riskLabel(level)));
+  if (!item.verified) badges.appendChild(node("span", "badge badge-unconfirmed", "Unconfirmed"));
+  summary.append(findingIcon(level ? "risk" : item.verified ? "verified" : "review",
+    level || (item.verified ? "verified" : "review")), text, badges);
+  const body = node("div", "finding-body");
+  facts.forEach(fact => body.appendChild(node("p", "item-details", fact)));
+  const evidence = node("div", "evidence-box");
+  evidence.append(node("span", "", item.evidence ? `“${item.evidence}”` : "No quote returned"),
+    node("span", "evidence-source", `Source: ${item.source || "unknown"} · ${item.verified ? "Verified" : "Unconfirmed"}`));
+  body.appendChild(evidence);
+  row.append(summary, body);
+  return row;
+}
+
+function missingRow(text) {
+  const row = node("div", "finding-item finding-missing");
+  const content = node("div", "finding-text");
+  content.appendChild(node("p", "", text));
+  row.append(findingIcon("missing", "missing"), content);
+  return row;
+}
+
+// Opening a finding closes the previous one. Only the list scrolls, so the clicked row stays put
+// unless its details would be cut off below.
+function openOneFinding(list) {
+  list.addEventListener("click", event => {
+    const row = event.target.closest("summary")?.parentElement;
+    if (!row || row.open) return;
+    const top = row.getBoundingClientRect().top;
+    list.querySelectorAll(".finding-item[open]").forEach(other => { other.open = false; });
+    const settle = () => { list.scrollTop += row.getBoundingClientRect().top - top; };
+    settle();
+    requestAnimationFrame(() => {
+      settle();
+      const box = list.getBoundingClientRect(), item = row.getBoundingClientRect();
+      list.scrollTop += Math.max(0, Math.min(item.bottom - box.bottom + 8, item.top - box.top - 8));
+    });
+  });
+}
+
+let findingBoxes = 0;
+const openFindingTabs = {};
+
+// Tabs with counts above one scrolling list, so long results do not stretch the page.
+// Each tab is [label, items, item => row]. The chosen tab is kept when the results refresh.
+function findingBox(name, tabs, title = "") {
+  const id = `findingBox${++findingBoxes}`;
+  const box = node("section", "panel finding-box");
+  box.setAttribute("aria-label", title || name);
+  const head = node("div", "finding-box-head");
+  const note = node("p");
+  if (title) head.appendChild(node("h2", "result-group-title", title));
+  head.appendChild(note);
+  const list = node("div", "finding-scroll");
+  list.id = id;
+  list.tabIndex = 0;
+  openOneFinding(list);
+  const buttons = tabs.map(([label, items], index) => {
+    const button = node("button", "", label);
+    button.type = "button";
+    button.id = `${id}Tab${index}`;
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-controls", id);
+    button.appendChild(node("span", "", items.length));
+    return button;
+  });
+  const select = index => {
+    const [label, items, makeRow] = tabs[index];
+    openFindingTabs[name] = label;
+    buttons.forEach((button, i) => {
+      button.setAttribute("aria-selected", String(i === index));
+      button.tabIndex = i === index ? 0 : -1;
+    });
+    const unconfirmed = items.filter(item => item.verified === false).length;
+    note.textContent = `${items.length} item${items.length === 1 ? "" : "s"}`
+      + (unconfirmed ? ` · ${unconfirmed} unconfirmed` : "") + (items.some(item => item.evidence) ? " · Open one to see its quote" : "");
+    list.replaceChildren(...(items.length ? items.map(makeRow) : [node("p", "empty-state", "None reported.")]));
+    list.scrollTop = 0;
+    if (tabs.length > 1) list.setAttribute("aria-labelledby", buttons[index].id);
+    const bar = buttons[index].parentElement;
+    if (bar) bar.scrollLeft = buttons[index].offsetLeft - bar.offsetLeft - (bar.clientWidth - buttons[index].offsetWidth) / 2;
+  };
+  box.appendChild(head);
+  if (tabs.length > 1) {
+    const bar = node("div", "finding-tabs");
+    bar.setAttribute("role", "tablist");
+    bar.setAttribute("aria-label", `${name} categories`);
+    bar.append(...buttons);
+    buttons.forEach((button, index) => button.addEventListener("click", () => select(index)));
+    bar.addEventListener("keydown", event => {
+      const current = buttons.indexOf(document.activeElement);
+      const next = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: buttons.length - 1 }[event.key];
+      if (current < 0 || next === undefined) return;
+      event.preventDefault();
+      const index = (next + buttons.length) % buttons.length;
+      select(index);
+      buttons[index].focus();
+    });
+    list.setAttribute("role", "tabpanel");
+    box.appendChild(bar);
   } else {
-    const list = node("div", "result-cards");
-    items.forEach((item) => list.appendChild(makeCard(item)));
-    panel.appendChild(list);
+    list.setAttribute("role", "region");
+    list.setAttribute("aria-label", `${title || name} list`);
   }
-  return panel;
+  box.appendChild(list);
+  const saved = tabs.findIndex(([label]) => label === openFindingTabs[name]);
+  select(saved < 0 ? Math.max(0, tabs.findIndex(([, items]) => items.length)) : saved);
+  return box;
+}
+
+function missingTab(missing) {
+  return missing?.length ? [["Not found", missing, missingRow]] : [];
 }
 
 function renderDocumentDetails(container, documents) {
@@ -284,23 +408,16 @@ function renderDocumentDetails(container, documents) {
     return;
   }
   const groups = [
-    ["User stories", documents.user_stories || [], (item) => resultCard(item.story,
+    ["User stories", documents.user_stories || [], (item) => findingRow(item.story,
       (item.acceptance_criteria || []).map((criterion) => `Acceptance: ${criterion}`), item)],
-    ["Risk register", documents.risk_register || [], (item) => resultCard(item.risk,
+    ["Risk register", documents.risk_register || [], (item) => findingRow(item.risk,
       [`Impact: ${item.impact || "Not stated"}`, `Mitigation: ${item.mitigation || "Not stated"}`,
         `Owner: ${item.owner || "Unassigned"}`], item)],
-    ["Action list", documents.action_items || [], (item) => resultCard(item.task,
+    ["Action list", documents.action_items || [], (item) => findingRow(item.task,
       [`Owner: ${item.owner || "Unassigned"}`, `Due: ${item.due_date || "Not stated"}`], item)],
   ];
   showCoverage([["Drafts", documents]]);
-  groups.forEach(([title, items, makeCard]) => container.appendChild(resultGroup(title, items, makeCard)));
-  if (documents.not_found?.length) {
-    const missing = node("div", "panel portal-result-group");
-    missing.appendChild(node("h2", "result-group-title", "Not found in documents"));
-    const list = node("ul", "not-found-list");
-    documents.not_found.forEach((item) => list.appendChild(node("li", "", item)));
-    missing.appendChild(list); container.appendChild(missing);
-  }
+  container.appendChild(findingBox("Drafts", [...groups, ...missingTab(documents.not_found)]));
 }
 
 // Large projects can exceed the reading limit. Say so instead of implying a full review.
@@ -372,25 +489,25 @@ function draftItemCount(documents) {
 function findingSections(analysis) {
   return [
     ["Scope & deliverables", analysis.scope, [
-      ["Goals", "goals", (item) => resultCard(item.description, [], item)],
-      ["Milestones", "milestones", (item) => resultCard(item.name,
-        [item.due_date ? `Due: ${item.due_date}` : "Due: Not stated"], item)],
-      ["Deliverables", "deliverables", (item) => resultCard(item.name, [item.description], item)],
-      ["Out of scope", "out_of_scope", (item) => resultCard(item.description, [], item)],
-      ["Responsibilities", "responsibilities", (item) => resultCard(item.person, [item.role_or_task], item)],
+      ["Goals", "goals", (item) => [item.description, [], item]],
+      ["Milestones", "milestones", (item) => [item.name,
+        [item.due_date ? `Due: ${item.due_date}` : "Due: Not stated"], item]],
+      ["Deliverables", "deliverables", (item) => [item.name, [item.description], item]],
+      ["Out of scope", "out_of_scope", (item) => [item.description, [], item]],
+      ["Responsibilities", "responsibilities", (item) => [item.person, [item.role_or_task], item]],
     ]],
     ["Risks & forecast", analysis.risks, [
-      ["Risks", "risks", (item) => resultCard(item.description, [
+      ["Risks", "risks", (item) => [item.description, [
         item.forecast && `Forecast: ${item.forecast}`,
-        item.suggested_mitigation && `Mitigation: ${item.suggested_mitigation}`], item, item.severity)],
+        item.suggested_mitigation && `Mitigation: ${item.suggested_mitigation}`], item, item.severity]],
     ]],
     ["Blockers & actions", analysis.blockers, [
-      ["Blockers", "blockers", (item) => resultCard(item.description,
-        [item.affected_work && `Affected work: ${item.affected_work}`, `Owner: ${item.owner || "Unassigned"}`], item)],
-      ["Pending decisions", "pending_decisions", (item) => resultCard(item.description,
-        [item.needs_input_from && `Needs input from: ${item.needs_input_from}`], item)],
-      ["Action items", "action_items", (item) => resultCard(item.task,
-        [`Owner: ${item.owner || "Unassigned"}`, item.due_date && `Due: ${item.due_date}`], item)],
+      ["Blockers", "blockers", (item) => [item.description,
+        [item.affected_work && `Affected work: ${item.affected_work}`, `Owner: ${item.owner || "Unassigned"}`], item]],
+      ["Pending decisions", "pending_decisions", (item) => [item.description,
+        [item.needs_input_from && `Needs input from: ${item.needs_input_from}`], item]],
+      ["Action items", "action_items", (item) => [item.task,
+        [`Owner: ${item.owner || "Unassigned"}`, item.due_date && `Due: ${item.due_date}`], item]],
     ]],
   ];
 }
@@ -423,15 +540,15 @@ function renderAgentFindings(container, analysis) {
     summary.addEventListener("click", () => { scrollAfterOpen = !details.open; });
     details.appendChild(summary);
     if (data) {
-      groups.forEach(([title, field, makeCard]) =>
-        details.appendChild(resultGroup(title, data[field] || [], makeCard)));
-      if (data.not_found?.length) {
-        const missing = node("div", "panel portal-result-group");
-        missing.appendChild(node("h2", "result-group-title", "Not found in documents"));
-        const list = node("ul", "not-found-list");
-        data.not_found.forEach((item) => list.appendChild(node("li", "", item)));
-        missing.appendChild(list); details.appendChild(missing);
+      const tabs = groups.map(([title, field, describe]) =>
+        [title, data[field] || [], item => findingRow(...describe(item))]);
+      if (details.dataset.agent === "risks") {
+        const [[, risks, makeRow]] = tabs;
+        tabs[0][0] = "All risks";
+        ["high", "medium", "low"].forEach(level =>
+          tabs.push([riskLabel(level), risks.filter(item => riskLevel(item.severity) === level), makeRow]));
       }
+      details.appendChild(findingBox(name, [...tabs, ...missingTab(data.not_found)]));
     }
     container.appendChild(details);
   });
@@ -1474,7 +1591,8 @@ function documentBreakdown(data, container) {
   const { documents, analysis } = data;
   if (!documents?.length || !analysis) return;
   const groups = findingSections(analysis).flatMap(([, section, fields]) =>
-    fields.map(([label, field, render]) => ({ label, render, items: section?.[field] || [] })));
+    fields.map(([label, field, describe]) =>
+      ({ label, render: item => resultCard(...describe(item)), items: section?.[field] || [] })));
   const all = groups.flatMap(group => group.items);
   const checked = verified(all);
   const stats = node("div", "portal-metric-grid health-stats");
@@ -1789,8 +1907,8 @@ function renderDashboard(data) {
   const order = ["high", "medium", "low"];
   const ranked = verified(risks.risks).sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
   grid.append(
-    resultGroup("Top risks", ranked.slice(0, 5), i => resultCard(i.description, [i.forecast], i, i.severity)),
-    resultGroup("Actions", verified(blockers.action_items), i => resultCard(i.task, [i.owner, i.due_date, i.status], i))
+    findingBox("Top risks", [["Top risks", ranked.slice(0, 5), i => findingRow(i.description, [i.forecast], i, i.severity)]], "Top risks"),
+    findingBox("Actions", [["Actions", verified(blockers.action_items), i => findingRow(i.task, [i.owner, i.due_date, i.status], i)]], "Actions")
   );
   const charts = [findingsMap(data.analysis), workChart(blockers)];
   content.append(board, grid);

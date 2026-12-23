@@ -30,8 +30,8 @@ def test_empty_dashboard_and_navigation(monkeypatch):
         nav = source.split('<nav class="primary-nav"', 1)[1].split("</nav>", 1)[0]
         assert nav.split('href="', 1)[1].startswith('dashboard.html"')
     dashboard = js.split("function renderDashboard", 1)[1].split("function initDashboard", 1)[0]
-    assert dashboard.count("resultGroup(") == 2
-    assert 'resultGroup("Top risks"' in dashboard and 'resultGroup("Actions"' in dashboard
+    assert dashboard.count("findingBox(") == 2
+    assert 'findingBox("Top risks"' in dashboard and 'findingBox("Actions"' in dashboard
     assert "findingsMap(data.analysis)" in dashboard and "workChart(blockers)" in dashboard
     for label in ("Overall health", "Scope clarity", "Timeline health", "Blocker health"):
         assert label in dashboard
