@@ -21,14 +21,14 @@
   launcher.setAttribute("aria-label", "Open project chat");
   launcher.setAttribute("aria-expanded", "false");
   launcher.setAttribute("aria-controls", "project-chat");
-  launcher.innerHTML = '<span class="aura-orb" aria-hidden="true"></span>';
+  launcher.innerHTML = '<canvas width="74" height="74" aria-hidden="true"></canvas>';
   const panel = make("section", "assistant-widget");
   panel.id = "project-chat";
   panel.hidden = true;
   panel.setAttribute("aria-label", "Project conversation");
   panel.innerHTML = `
     <div class="assistant-widget-head">
-      <span class="aura-avatar" aria-hidden="true"><span class="aura-orb"></span></span>
+      <span class="aura-avatar" aria-hidden="true"></span>
       <div><strong>Aura</strong><span>Project assistant · North Star</span></div>
       <button type="button" class="assistant-widget-close" aria-label="Close project chat">×</button>
     </div>
@@ -48,7 +48,7 @@
   const status = panel.querySelector(".assistant-widget-status");
   const send = panel.querySelector('button[type="submit"]');
   const welcome = make("div", "assistant-widget-empty");
-  welcome.innerHTML = `<div class="aura-avatar" aria-hidden="true"><span class="aura-orb"></span></div>
+  welcome.innerHTML = `<div class="aura-avatar" aria-hidden="true"></div>
     <strong>Hi, I’m Aura</strong>
     <p>Ask about your project and I’ll look for answers in your files.</p>
     <div class="assistant-widget-suggestions"></div>`;
@@ -63,7 +63,6 @@
     chip.dataset.question = question;
     chip.addEventListener("click", () => {
       input.value = question;
-      syncOrbs();
       input.focus();
     });
     suggestions.append(chip);
@@ -95,7 +94,6 @@
       typing.innerHTML = "<i></i><i></i><i></i>";
       messages.append(make("div", "chat-question", pending), typing);
     }
-    syncOrbs();
     messages.scrollTop = turns.length || pending ? messages.scrollHeight : 0;
   }
   function toggle(open) {
@@ -107,7 +105,6 @@
       render();
       input.focus({ preventScroll: true });
     }
-    syncOrbs();
   }
   launcher.addEventListener("click", () => toggle(panel.hidden));
   function close() {
@@ -161,26 +158,7 @@
     }
   });
 
-  // The orbs move as if listening while a question is being typed or answered.
-  let orbs = [];
-  let listening = false;
-  function syncOrbs() {
-    const next = Boolean(pending || (!panel.hidden && input.value));
-    if (next === listening) return;
-    listening = next;
-    orbs.forEach((show) => show(listening));
-  }
-  input.addEventListener("input", syncOrbs);
-  const orbScript = make("script");
-  orbScript.src = "/assets/assistant-orb.js";
-  orbScript.addEventListener("load", () => {
-    orbs = [launcher, panel, welcome].map((part) => window.mountAssistantOrb(part.querySelector(".aura-orb")));
-    listening = false;
-    syncOrbs();
-  });
-  document.head.append(orbScript);
-
-  // Move the launcher towards the pointer and animate the typing waveform.
+  // Aura's orb and waveform share a single animation clock.
   function animateAura() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     function setup(c, w, h) {
@@ -192,7 +170,57 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       return { ctx, w, h };
     }
-    const wave = setup(panel.querySelector(".assistant-widget-form canvas"), 30, 22);
+    const orb = setup(launcher.querySelector("canvas"), 74, 74);
+    const wave = setup(panel.querySelector("canvas"), 30, 22);
+    const blobs = [
+      { c: [60, 105, 255], sx: 0.7, sy: 0.9, rx: 0.2, ry: 0.22, p: 0, p2: 1.2 },
+      {
+        c: [160, 92, 255],
+        sx: -0.6,
+        sy: 0.7,
+        rx: 0.24,
+        ry: 0.18,
+        p: 2.1,
+        p2: 0.4,
+      },
+      {
+        c: [77, 124, 255],
+        sx: 0.9,
+        sy: -0.8,
+        rx: 0.18,
+        ry: 0.24,
+        p: 4,
+        p2: 2.7,
+      },
+      {
+        c: [52, 168, 255],
+        sx: -0.8,
+        sy: -0.6,
+        rx: 0.22,
+        ry: 0.2,
+        p: 1.1,
+        p2: 3.9,
+      },
+      {
+        c: [45, 75, 225],
+        sx: 0.5,
+        sy: 0.6,
+        rx: 0.16,
+        ry: 0.16,
+        p: 3.3,
+        p2: 5.1,
+      },
+    ];
+    const parts = [];
+    for (let i = 0; i < 12; i++) {
+      parts.push({
+        r: 0.12 + (i % 5) * 0.06,
+        s: 0.5 + (i % 4) * 0.45 * (i % 2 ? 1 : -1),
+        p: i * 0.9,
+        sz: 0.7 + (i % 3) * 0.5,
+        a: 0.35 + (i % 4) * 0.14,
+      });
+    }
     let waveAmp = 0.28;
     function roundRect(ctx, x, y, w, h, r) {
       r = Math.min(r, w / 2, h / 2);
@@ -203,6 +231,47 @@
       ctx.arcTo(x, y + h, x, y, r);
       ctx.arcTo(x, y, x + w, y, r);
       ctx.closePath();
+    }
+    function drawOrb(t) {
+      if (!orb) return;
+      const { ctx, w, h } = orb;
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = "#07060f";
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = "lighter";
+      const R = w * 0.6;
+      for (const b of blobs) {
+        const x = w / 2 + Math.cos(t * b.sx + b.p) * w * b.rx;
+        const y = h / 2 + Math.sin(t * b.sy + b.p2) * h * b.ry;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+        g.addColorStop(0, `rgba(${b.c[0]},${b.c[1]},${b.c[2]},0.95)`);
+        g.addColorStop(0.5, `rgba(${b.c[0]},${b.c[1]},${b.c[2]},0.25)`);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+      for (const p of parts) {
+        const a = t * p.s + p.p;
+        const rad = w * p.r;
+        const x = w / 2 + Math.cos(a) * rad;
+        const y = h / 2 + Math.sin(a * 1.1) * rad;
+        ctx.beginPath();
+        ctx.arc(x, y, p.sz, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${p.a})`;
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over";
+      const sg = ctx.createRadialGradient(w * 0.35, h * 0.3, 0, w * 0.35, h * 0.3, w * 0.55);
+      sg.addColorStop(0, "rgba(255,255,255,0.4)");
+      sg.addColorStop(0.4, "rgba(255,255,255,0.05)");
+      sg.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
     }
     function drawWave(t) {
       if (!wave) return;
@@ -232,6 +301,7 @@
     function tick(now) {
       if (now - last >= 1000 / 30) {
         last = now;
+        drawOrb(now / 1000);
         if (!panel.hidden) drawWave(now / 1000);
       }
       frame = requestAnimationFrame(tick);
@@ -253,6 +323,7 @@
       stop();
       if (document.hidden) return;
       if (reduced.matches) {
+        drawOrb(0);
         drawWave(0);
         return;
       }
