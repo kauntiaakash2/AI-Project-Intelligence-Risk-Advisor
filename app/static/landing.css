@@ -464,6 +464,12 @@ html.lenis.lenis-smooth {
 .site #creator h2 {
   font-size: clamp(44px, 6vw, 76px);
 }
+#creator .signature {
+  display: block;
+  width: min(100%, 620px);
+  height: auto;
+  margin-inline: auto;
+}
 #developer-profile {
   margin: 60px auto 0;
   max-width: 352px;

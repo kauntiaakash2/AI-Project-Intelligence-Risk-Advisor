@@ -1,5 +1,9 @@
 import { createRoot } from "react-dom/client";
 import ProfileCard from "./ProfileCard";
+import Signature from "./Signature";
+import heading from "./developer-heading.json";
+
+createRoot(document.querySelector("#creator h2")).render(<Signature {...heading} />);
 
 createRoot(document.getElementById("developer-profile")).render(
   <ProfileCard
