@@ -101,7 +101,6 @@
 }
 .dashboard-grid { gap: 12px; margin-top: 18px; }
 .dashboard-grid .panel { padding: 22px; border-radius: 20px; }
-.dashboard-grid .result-cards { grid-template-columns: minmax(0, 1fr); }
 .dashboard-grid .result-group-title { color: var(--ink-primary); text-transform: none; font-size: 1.2rem; letter-spacing: -.025em; }
 .dashboard-grid .evidence-box { overflow-wrap: anywhere; }
 
