@@ -1,4 +1,4 @@
-React Bits MagicBento and ProfileCard
+Dashboard and developer cards
 MIT + Commons Clause License Condition v1.0
 
 Copyright (c) 2026 David Haz

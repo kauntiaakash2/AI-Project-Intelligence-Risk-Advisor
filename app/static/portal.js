@@ -949,7 +949,6 @@ function downloadDraft(kind) {
   directDownload(file, `${projectId}-${kind.replaceAll("_", "-")}.md`);
 }
 
-// Direct_Download.js (PPqVYQDXsk8viVPhn9Pm), adapted for locally generated files.
 function directDownload(file, filename) {
   const link = node("a");
   const url = URL.createObjectURL(file);
@@ -1038,8 +1037,6 @@ function radarAxes(data) {
   return radarOrder.filter(key => axes.has(key)).map(key => axes.get(key));
 }
 
-// Look adapted from the SevenUI comparison radar by Oğuzhan Yılmaz.
-// Copyright (c) 2026 SevenUI, MIT: https://sevenui.dev/terms
 function healthRadar(axes) {
   const view = { width: 400, height: 330 }, centre = { x: 200, y: 165 }, radius = 115;
   const wrapper = node("div", "radar-interactive");
@@ -1139,8 +1136,6 @@ function healthRadar(axes) {
 
 const taskProblems = { blocked: "Blocked", overdue: "Overdue", due_soon: "Due in 14 days", no_owner: "No owner" };
 
-// Look adapted from the SevenUI heatmap table by Oğuzhan Yılmaz.
-// Copyright (c) 2026 SevenUI, MIT: https://sevenui.dev/terms
 function workHeatmap(tasks) {
   const views = [["workstream", "Workstream"], ["owner", "Owner"]].filter(([key]) => tasks.some(task => task[key]));
   if (!views.length) return null;

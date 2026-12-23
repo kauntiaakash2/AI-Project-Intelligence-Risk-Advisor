@@ -849,7 +849,7 @@
   @keyframes disclosure-in { from { opacity: 0; transform: translateY(-6px); } }
 }
 
-/* Health radar. Look adapted from SevenUI (MIT), see healthRadar in portal.js. */
+/* Health radar, see healthRadar in portal.js. */
 .radar-panel { --actual: #1fae86; --planned: #7088f0; }
 .health-board .radar-panel { display: flex; flex-direction: column; }
 .health-board .health-card-content:has(> .radar-panel) { align-items: stretch; }
@@ -895,7 +895,7 @@
 .health-board .magic-bento__cell:has(.radar-tooltip:not([hidden])) { z-index: 1; }
 .health-board .magic-bento__card:has(.radar-tooltip:not([hidden])) { overflow: visible; }
 
-/* Work heat map. Look adapted from SevenUI (MIT), see workHeatmap in portal.js. */
+/* Work heat map, see workHeatmap in portal.js. */
 .heatmap-panel { --heat: #4f7cff; }
 .heatmap-switch { display: inline-flex; justify-self: start; width: max-content; gap: 4px; padding: 4px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 10px; }
 .heatmap-switch button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); font: 500 .84rem var(--font-sans); cursor: pointer; }

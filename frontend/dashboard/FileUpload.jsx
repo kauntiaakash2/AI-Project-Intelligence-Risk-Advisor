@@ -1,4 +1,4 @@
-// Adapted from the Aceternity UI File Upload component. Utilities are compiled by file-upload.css.
+// Utilities are compiled by file-upload.css.
 import { useRef, useState } from 'react';
 import { MotionConfig, motion } from 'motion/react';
 import { IconUpload } from '@tabler/icons-react';

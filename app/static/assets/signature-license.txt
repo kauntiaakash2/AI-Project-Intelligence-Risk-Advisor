@@ -1,6 +1,4 @@
-Spell UI Signature component
-Source: https://github.com/xxtomm/spell-ui
-Adapted in frontend/dashboard/Signature.jsx.
+Handwritten heading
 
 MIT License
 

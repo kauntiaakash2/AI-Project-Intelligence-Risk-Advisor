@@ -1,4 +1,4 @@
-// Adapted from the Spell UI Signature component. It draws saved letter outlines, so the page loads no font file.
+// Draws saved letter outlines, so the page loads no font file.
 import { useId } from "react";
 import { motion, useReducedMotion } from "motion/react";
 
