@@ -1,3 +1,6 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from app.ingestion.loader import load_document
@@ -5,6 +8,7 @@ from app.models import Chunk, Document, Section
 from app.rag.chunker import chunk_document
 from app.rag.embedder import get_embedder
 from app.rag.pipeline import KnowledgeBase
+from app.rag.vector_store import VectorStore
 
 
 def _doc(text, source_type="txt"):
@@ -107,3 +111,14 @@ def test_delete_document(samples):
     r = kb.ingest_file(samples / "tasks.csv")
     kb.remove_document(r.doc_id)
     assert kb.store.count() == 0
+
+
+def test_first_requests_can_open_the_database_together():
+    start = threading.Barrier(4)
+
+    def open_store(_):
+        start.wait()
+        return VectorStore("startup").all_chunks()
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(open_store, range(4))) == [[]] * 4
